@@ -20,9 +20,9 @@
   <!-- Live-3D Cinematic Title Screen -->
   <section id="title-screen" aria-label="Golden Hour title screen">
     <div class="title-top">
-      <p class="eyebrow">100% Procedural 3D Gaussian Splatting &bull; Zero 3D Models</p>
+      <p class="eyebrow">100% Procedural Code &amp; Math &bull; Zero 3D Models</p>
       <h1 class="hero-title">Golden Hour</h1>
-      <p class="hero-tagline">Ride through endless splatted flower valleys and glowing dimensional portals.</p>
+      <p class="hero-tagline">Ride through endless sunlit valleys and glowing dimensional portals.</p>
     </div>
 
     <div class="title-bottom">
@@ -182,10 +182,10 @@
         <input id="ctrl-touch" type="checkbox" />
       </div>
 
-      <label class="control-row">
-        <div class="label-line"><span>Splat Density</span><span id="val-density">100%</span></div>
-        <input id="ctrl-density" type="range" min="0.45" max="1.0" step="0.05" value="1.0" />
-      </label>
+      <div class="toggle-row">
+        <span>Temporal Anti-Aliasing (TAA)</span>
+        <input id="ctrl-taa" type="checkbox" checked />
+      </div>
 
       <div class="toggle-row">
         <span>Golden &amp; Portal Glow</span>
@@ -252,9 +252,11 @@
   <!-- Classic script chain works over BOTH https:// AND direct file:// double-click! -->
   <script defer src="src/worldMath.js"></script>
   <script defer src="src/bikeAudio.js"></script>
-  <script defer src="src/splatGenerator.js"></script>
   <script defer src="src/shaders/common.glsl.js"></script>
-  <script defer src="src/shaders/splat.glsl.js"></script>
+  <script defer src="src/shaders/sunflower.glsl.js"></script>
+  <script defer src="src/shaders/scene.glsl.js"></script>
+  <script defer src="src/shaders/volumetric.glsl.js"></script>
+  <script defer src="src/shaders/bike.glsl.js"></script>
   <script defer src="src/shaders/post.glsl.js"></script>
   <script defer src="src/renderer.js"></script>
   <script defer src="src/main.js"></script>
