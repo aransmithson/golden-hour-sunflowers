@@ -88,7 +88,7 @@
   const ctrlAmbience = document.getElementById('ctrl-ambience');
   const ctrlLamp = document.getElementById('ctrl-lamp');
   const ctrlTouch = document.getElementById('ctrl-touch');
-  const ctrlTAA = document.getElementById('ctrl-taa');
+  const ctrlDensity = document.getElementById('ctrl-density');
   const ctrlBloom = document.getElementById('ctrl-bloom');
 
   const valTime = document.getElementById('val-time');
@@ -98,6 +98,7 @@
   const valScale = document.getElementById('val-scale');
   const valMusic = document.getElementById('val-music');
   const valAmbience = document.getElementById('val-ambience');
+  const valDensity = document.getElementById('val-density');
 
   const todPills = Array.from(document.querySelectorAll('.tod-pill'));
   const realmPills = Array.from(document.querySelectorAll('.realm-pill'));
@@ -178,12 +179,12 @@
     cycleSpeed: 1.0,
     wind: 1.0,
     exposure: 1.05,
-    renderScale: isMobileDevice ? 0.60 : 0.85,
+    renderScale: isMobileDevice ? 0.85 : 1.0,
+    splatDensity: isMobileDevice ? 0.65 : 1.0,
     musicVolume: 0.65,
     ambienceVolume: 0.75,
     lampManual: false,
     touchControls: isMobileDevice,
-    enableTAA: true,
     enableBloom: true,
     autoRide: false,
     soundEnabled: true,
@@ -193,6 +194,8 @@
 
   ctrlScale.value = settings.renderScale.toFixed(2);
   valScale.textContent = `${settings.renderScale.toFixed(2)}x`;
+  ctrlDensity.value = settings.splatDensity.toFixed(2);
+  valDensity.textContent = `${Math.round(settings.splatDensity * 100)}%`;
   ctrlTouch.checked = settings.touchControls;
 
   // Occasional Bidirectional Glowing Triangular Dimensional Portal State
@@ -651,9 +654,10 @@
     settings.touchControls = ctrlTouch.checked;
     syncTouchControlsVisibility();
   });
-  ctrlTAA.addEventListener('change', () => {
-    settings.enableTAA = ctrlTAA.checked;
-    if (renderer) renderer.invalidateHistory();
+  ctrlDensity.addEventListener('input', () => {
+    settings.splatDensity = parseFloat(ctrlDensity.value);
+    valDensity.textContent = `${Math.round(settings.splatDensity * 100)}%`;
+    if (renderer) renderer.setDensityScale(settings.splatDensity);
   });
   ctrlBloom.addEventListener('change', () => { settings.enableBloom = ctrlBloom.checked; });
 
@@ -1187,7 +1191,8 @@
     fpsFrames++;
     if (now - fpsLastCheck >= 500) {
       const fps = Math.round((fpsFrames * 1000) / (now - fpsLastCheck));
-      fpsDisplay.textContent = `${fps} FPS`;
+      const splatsK = renderer && renderer.lastVisibleSplats ? ` · ${(renderer.lastVisibleSplats / 1000).toFixed(1)}k` : '';
+      fpsDisplay.textContent = `${fps} FPS${splatsK}`;
       fpsFrames = 0;
       fpsLastCheck = now;
     }
