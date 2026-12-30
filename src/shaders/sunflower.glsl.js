@@ -1,12 +1,12 @@
 /**
- * Multi-World Pure-Math Botanical & Alien Flora Raymarching Engine (GLSL ES 3.00):
+ * 6-World Pure-Math Botanical & Alien Flora Raymarching Engine (GLSL ES 3.00):
  * - World 0 (WORLD_SUNFLOWER): Photorealistic Golden Hour Sunflowers (280-floret Fibonacci discs,
- *   double-whorl pointed petals, plump green calyxes, paper-thin cordate leaves, arching grass)
- * - World 1 (WORLD_LAVENDER): Provence Lavender Field — dense domed silvery-sage shrub mounds
- *   crowned by swaying vertical whorls of royal-violet & amethyst lavender flower spikes + furrowed hills!
- * - World 2 (WORLD_ALIEN): Exotic Alien Bioluminescent Flora — S-curved luminous teal stems,
- *   flared 6-petal iridescent lotus-chalice blossoms, pulsing cyan/magenta floating spore cores & glowing fronds!
- * - Supports bounded `maxDist` for TRUE SEE-THROUGH DIMENSIONAL PORTAL ray switching with zero shader duplication!
+ *   double-whorl pointed petals, plump green calyxes, paper-thin cordate leaves)
+ * - World 1 (WORLD_LAVENDER): Provence Lavender Field (silvery-sage domed cushions + violet whorls)
+ * - World 2 (WORLD_ALIEN): Alien Bioluminescent Lotus-Chalice Flora + glowing floating cores
+ * - World 3 (WORLD_POPPY): Crimson Poppy Meadow (silky 4-petal ruffled scarlet cups + jet-black hearts)
+ * - World 4 (WORLD_TULIP): Dutch Striped Tulip Fields (structured rainbow rows + 6-petal goblets + lance leaves)
+ * - World 5 (WORLD_DANDELION): Dandelion Wish Meadow (luminous backlit gossamer white seed-head globes!)
  */
 (function (global) {
   'use strict';
@@ -113,8 +113,19 @@ vec2 intersectVertCylinder(vec3 ro, vec3 rd, vec2 cxz, float radius, float yMin,
   return vec2(t0, t1);
 }
 
+// Structured Dutch Tulip color band helper (shared by close plants, puddles & far hills!)
+vec3 getTulipBandColor(float xCoord) {
+  float band = mod(floor(xCoord / (CELL_X * 3.0)), 6.0);
+  if (band < 0.5) return vec3(0.94, 0.14, 0.30); // Royal Crimson-Rose
+  if (band < 1.5) return vec3(0.98, 0.44, 0.58); // Soft Coral-Pink
+  if (band < 2.5) return vec3(0.98, 0.94, 0.86); // Creamy Ivory White
+  if (band < 3.5) return vec3(0.98, 0.48, 0.12); // Tangerine-Apricot
+  if (band < 4.5) return vec3(0.84, 0.14, 0.62); // Velvet Fuchsia-Magenta
+  return vec3(0.99, 0.78, 0.12);                 // Bright Buttercup Gold
+}
+
 // ---------------------------------------------------------------------------
-// Per-Cell Procedural Plant Data (Shared Across Sunflowers, Lavender & Alien!)
+// Per-Cell Procedural Plant Data (Shared Across All 6 Worlds!)
 // ---------------------------------------------------------------------------
 struct PlantData {
   bool exists;
@@ -135,12 +146,15 @@ struct PlantData {
   vec3 headFwd;
 };
 
+bool usesAlignedRows(int worldId) {
+  return (worldId == WORLD_LAVENDER || worldId == WORLD_TULIP);
+}
+
 PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind, vec3 camPos) {
   PlantData pl;
   pl.exists = false;
 
-  // Lavender rows align neatly like classic Valensole Provence hedgerows (zero row stagger!)
-  float rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(cid.y);
+  float rowShift = usesAlignedRows(worldId) ? 0.0 : rowShiftForZ(cid.y);
   vec2 cc = vec2((float(cid.x) + 0.5 - rowShift) * CELL_X, (float(cid.y) + 0.5) * CELL_Z);
   pl.cellId = vec2(cid);
   pl.cellCenter = cc;
@@ -152,16 +166,19 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
   vec4 h2 = hash24(pl.cellId + vec2(137.3, -251.7));
 
   if (worldId == WORLD_LAVENDER) {
-    // Classic Provence furrow spacing: narrow breathing alley every 2nd row!
     int rowLane = cid.x & 1;
     if (dPath > 2.0 && rowLane == 1 && h1.w < 0.22) return pl;
+  } else if (worldId == WORLD_TULIP) {
+    // Neat Dutch tulip beds with narrow drainage furrow every 3rd column!
+    int lane3 = int(mod(float(cid.x), 3.0));
+    if (dPath > 2.2 && lane3 == 0 && h1.w < 0.25) return pl;
   } else {
     if (h1.w < 0.06 && dPath > 2.2) return pl;
   }
 
   pl.exists = true;
 
-  float jScale = (worldId == WORLD_LAVENDER) ? 0.14 : 0.24;
+  float jScale = usesAlignedRows(worldId) ? 0.14 : 0.24;
   float jx = (hash21(pl.cellId * vec2(1.13, 1.37) + vec2(7.1, -3.9)) - 0.5) * jScale;
   float jz = (hash21(pl.cellId * vec2(2.17, 0.91) + vec2(-5.3, 11.7)) - 0.5) * jScale;
   vec2 baseXZ = cc + vec2(jx, jz);
@@ -177,11 +194,11 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
              + 0.18 * cos(dot(baseXZ, vec2(-0.19, 0.34)) - time * 0.85);
   pl.windGust = gust * wind;
 
+  // World 1: Provence Lavender Shrub
   if (worldId == WORLD_LAVENDER) {
-    // Lush domed Provence lavender bush (~0.45m mound + 0.35m swaying violet flower spikes!)
     pl.height = mix(0.62, 0.96, clamp(0.4 * fertility + 0.6 * h1.z, 0.0, 1.0)) * vergeScale;
-    pl.headR = mix(0.28, 0.36, h2.z); // Bush radius
-    pl.discR = mix(0.26, 0.38, h2.x); // Spike height
+    pl.headR = mix(0.28, 0.36, h2.z);
+    pl.discR = mix(0.26, 0.38, h2.x);
     pl.petalCount = 5.0;
     pl.topOffset = vec2(0.82, 0.57) * (0.042 * pl.windGust);
     pl.midBow = (h2.xy - 0.5) * 0.05;
@@ -189,6 +206,45 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
     pl.headFwd = vec3(0.0, 0.0, 1.0);
     pl.headRgt = vec3(1.0, 0.0, 0.0);
     pl.headUp  = vec3(0.0, 1.0, 0.0);
+    return pl;
+  }
+
+  // World 3 (Crimson Poppies), World 4 (Dutch Tulips), World 5 (Dandelion Wish Meadow)
+  if (worldId >= WORLD_POPPY) {
+    float baseH = (worldId == WORLD_POPPY)
+      ? mix(0.76, 1.24, clamp(0.35 * fertility + 0.65 * h1.z, 0.0, 1.0))
+      : (worldId == WORLD_TULIP)
+        ? mix(0.56, 0.84, clamp(0.4 * fertility + 0.6 * h1.z, 0.0, 1.0))
+        : mix(0.58, 1.06, clamp(0.35 * fertility + 0.65 * h1.z, 0.0, 1.0));
+    pl.height = baseH * vergeScale;
+    pl.headR = (worldId == WORLD_POPPY)
+      ? mix(0.115, 0.165, h2.z)
+      : (worldId == WORLD_TULIP)
+        ? mix(0.072, 0.102, h2.z)
+        : mix(0.078, 0.118, h2.z); // Airy giant dandelion puffballs!
+    pl.discR = pl.headR * 0.36;
+    pl.petalCount = (worldId == WORLD_POPPY) ? 4.0 : 6.0;
+
+    float bendFactor = (worldId == WORLD_TULIP) ? 0.032 : 0.068;
+    vec2 windBend = vec2(0.82, 0.57) * (bendFactor * pl.windGust);
+    vec2 staticLean = (h2.xy - 0.5) * ((worldId == WORLD_TULIP) ? 0.05 : 0.12);
+    pl.midBow = (hash24(pl.cellId + vec2(-61.4, 83.2)).xy - 0.5) * 0.065;
+
+    float maxOffX = max(0.02, 0.5 * CELL_X - pl.headR - 0.015);
+    float maxOffZ = max(0.02, 0.5 * CELL_Z - pl.headR - 0.015);
+    vec2 clampedRel = clamp((baseXZ + staticLean + windBend) - cc, vec2(-maxOffX, -maxOffZ), vec2(maxOffX, maxOffZ));
+    pl.topOffset = (cc + clampedRel) - baseXZ;
+
+    float yaw = h1.y * TAU + sin(pl.phase + time * 0.5) * 0.05 * wind;
+    float pitch = (worldId == WORLD_TULIP) ? mix(1.22, 1.48, h2.y) : mix(0.62, 1.25, h2.y);
+    float cp = cos(pitch);
+    vec3 fwd = normalize(vec3(sin(yaw) * cp, sin(pitch), cos(yaw) * cp));
+    vec3 rgt = normalize(cross(vec3(0.0, 1.0, 0.0), fwd + vec3(1e-4, 0.0, 0.0)));
+    vec3 up  = cross(fwd, rgt);
+    pl.headFwd = fwd;
+    pl.headRgt = rgt;
+    pl.headUp  = up;
+    pl.headPos = pl.basePos + vec3(pl.topOffset.x, pl.height, pl.topOffset.y);
     return pl;
   }
 
@@ -227,7 +283,7 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
   float vergeBias = pathSideBias * (1.0 - smoothstep(1.12, 3.2, dPath));
   float yaw = sunYaw - 2.05 + vergeBias + (h1.y - 0.5) * 1.15 + sin(pl.phase + time * 0.4) * 0.03 * wind;
   float pitch = (worldId == WORLD_ALIEN)
-    ? mix(0.32, 0.82, h2.y) + 0.04 * pl.windGust // Alien lotus chalices open upward toward the giant ringed planet!
+    ? mix(0.32, 0.82, h2.y) + 0.04 * pl.windGust
     : mix(-0.26, 0.22, h2.y) + 0.04 * pl.windGust;
 
   float cp = cos(pitch);
@@ -489,7 +545,7 @@ vec2 mapStalkAndLeaves(vec3 p, PlantData pl, float lod, float time, float wind, 
 }
 
 // ---------------------------------------------------------------------------
-// WORLD 1: Provence Lavender Shrub Mound + Swaying Violet Whorled Flower Spikes!
+// WORLD 1: Provence Lavender Shrub Mound + Swaying Violet Whorled Flower Spikes
 // ---------------------------------------------------------------------------
 vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, int zero) {
   vec3 rel = p - pl.basePos;
@@ -497,7 +553,6 @@ vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, i
   float bushH = pl.height * 0.56;
   float sway = pl.windGust * 0.055;
 
-  // 1. Silvery-sage leafy rounded mound cushion (organic leafy tuft displacement!)
   vec3 bq = (rel - vec3(0.0, bushH * 0.45, 0.0)) / vec3(bushR, bushH * 0.62, bushR);
   float tuft = sin(bq.x * 11.0 + pl.phase) * cos(bq.z * 11.0 - pl.phase) * 0.065;
   float dBush = (length(bq) - (0.94 + tuft)) * min(bushR, bushH * 0.62) * 0.72;
@@ -506,20 +561,15 @@ vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, i
   float bestD = dBush;
   int bestMat = MAT_LAV_BUSH;
 
-  // 2. Crown of 7 fanning vertical violet lavender spikes with bumpy floret whorls!
   float spikeBaseY = bushH * 0.52;
   float spikeTopY = pl.height;
   if (rel.y > spikeBaseY - 0.06 && rel.y < spikeTopY + 0.08) {
-    float rho = length(rel.xz);
     float ang = atan(rel.z, rel.x);
-
-    // Polar sector repeat for 6 outer fanning spikes + 1 tall central spike (O(1) super fast!)
     float sec = TAU / 6.0;
     float sId = floor((ang + pl.phase) / sec + 0.5);
     float sAng = sId * sec - pl.phase;
     vec4 sh = hash24(pl.cellId * 2.1 + vec2(sId * 5.7, 13.1));
 
-    // Check outer fanning spike AND central spike
     for (int k = zero; k < 2; k++) {
       float spH = mix(0.28, 0.44, (k == 0) ? sh.x : sh.z) * (pl.height / 0.80);
       float s = clamp((rel.y - spikeBaseY) / max(spH, 0.08), 0.0, 1.0);
@@ -529,7 +579,6 @@ vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, i
       vec2 spXZ = fanDir * (fanRad * (0.45 + 0.75 * s)) + vec2(0.82, 0.57) * (sway * s * s);
       float distSp = length(rel.xz - spXZ);
 
-      // Lower 35% is slender sage stem, upper 65% is plump tiered violet floret spike!
       float bloomT = clamp((s - 0.30) / 0.70, 0.0, 1.0);
       float whorl = 1.0 + 0.32 * sin(bloomT * 26.0 + sId * 2.1);
       float taper = pow(max(1.0 - bloomT, 0.0), 0.55) * smoothstep(0.0, 0.14, bloomT);
@@ -549,13 +598,12 @@ vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, i
 }
 
 // ---------------------------------------------------------------------------
-// WORLD 2: Exotic Alien Bioluminescent Lotus-Chalice Flora & Glowing Cores!
+// WORLD 2: Exotic Alien Bioluminescent Lotus-Chalice Flora & Glowing Cores
 // ---------------------------------------------------------------------------
 vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int zero) {
   float relY = p.y - pl.basePos.y;
   float s = clamp(relY / max(pl.height, 0.2), 0.0, 1.0);
 
-  // 1. Gracefully S-curved luminous alien stem
   vec2 stalkXZ = stalkCenterAt(s, pl);
   float distXZ = length(p.xz - stalkXZ);
   float rStalk = mix(0.026, 0.013, s) * (1.0 + 0.45 * smoothstep(0.88, 1.0, s));
@@ -564,7 +612,6 @@ vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int 
   float bestD = (length(max(vec2(dStalkXZ, dStalkY), 0.0)) + min(max(dStalkXZ, dStalkY), 0.0)) * 0.84;
   int bestMat = MAT_ALIEN_STEM;
 
-  // 2. Sculptural 6-Petal Bioluminescent Lotus-Chalice Blossom + Floating Glowing Spore Core!
   vec3 relH = p - pl.headPos;
   float dBound = length(relH) - (pl.headR * 1.25);
   if (dBound < bestD) {
@@ -572,16 +619,13 @@ vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int 
     float rho = length(q.xy);
     float ang = atan(q.y, q.x);
 
-    // Floating pulsing glowing bioluminescent orb core nestled in the blossom chalice!
     float bob = sin(time * 2.2 + pl.phase) * 0.014;
     float dCore = (length(q - vec3(0.0, 0.0, pl.headR * 0.34 + bob)) - pl.headR * 0.22) * 0.88;
     if (dCore < bestD) { bestD = dCore; bestMat = MAT_ALIEN_CORE; }
 
-    // 6 gracefully flared translucent glowing chalice petals (polar fold -> O(1)!)
     float sec = TAU / 6.0;
     float aFold = mod(ang + 0.5 * sec + pl.phase, sec) - 0.5 * sec;
     float t = clamp(rho / max(pl.headR * 1.08, 0.02), 0.0, 1.0);
-    // Chalice curves steeply upward & gently curls outward at the glowing luminous tips
     float breath = 1.0 + 0.06 * sin(time * 1.5 + pl.phase);
     float zCup = (0.48 * t * t - 0.14 * t * t * t) * pl.headR * 1.75 * breath;
     float v = abs(aFold) * rho;
@@ -592,7 +636,6 @@ vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int 
     if (dPetal < bestD) { bestD = dPetal; bestMat = MAT_ALIEN_PETAL; }
   }
 
-  // 3. Pair of Broad Sweeping Alien Frond Leaves midway up the stem
   if (relY > 0.22 && relY < pl.height * 0.78 && distXZ < 0.34) {
     float nodeS = 0.46;
     float nodeY = pl.basePos.y + nodeS * pl.height;
@@ -617,15 +660,147 @@ vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int 
 }
 
 // ---------------------------------------------------------------------------
-// Unified Multi-World Single-Plant SDF + Single-Copy Zero-Loop Normal
+// WORLD 3: Crimson Poppy Meadow (Silky 4-Petal Ruffled Scarlet Cups + Black Center!)
+// ---------------------------------------------------------------------------
+vec2 mapPoppyPlant(vec3 p, PlantData pl, float time, float wind) {
+  float relY = p.y - pl.basePos.y;
+  float s = clamp(relY / max(pl.height, 0.15), 0.0, 1.0);
+
+  vec2 stemXZ = mix(pl.basePos.xz, pl.headPos.xz, s * s) + pl.midBow * sin(s * PI);
+  float dStemXZ = length(p.xz - stemXZ) - mix(0.010, 0.006, s);
+  float dStemY = max(-relY, relY - pl.height);
+  float bestD = (length(max(vec2(dStemXZ, dStemY), 0.0)) + min(max(dStemXZ, dStemY), 0.0)) * 0.85;
+  int bestMat = MAT_STALK;
+
+  vec3 relH = p - pl.headPos;
+  float dBound = length(relH) - (pl.headR * 1.18);
+  if (dBound < bestD) {
+    vec3 q = vec3(dot(relH, pl.headRgt), dot(relH, pl.headUp), dot(relH, pl.headFwd));
+    float rho = length(q.xy);
+    float ang = atan(q.y, q.x);
+
+    // Velvety jet-black poppy seed pod & dark stamen crown
+    float dCenter = (length(q - vec3(0.0, 0.0, pl.headR * 0.16)) - pl.headR * 0.24) * 0.88;
+    if (dCenter < bestD) { bestD = dCenter; bestMat = MAT_POPPY_CENTER; }
+
+    // 4 broad overlapping papery-silky ruffled crimson petals cupped gently upward
+    float t = clamp(rho / max(pl.headR, 0.02), 0.0, 1.0);
+    float ruffle = sin(ang * 4.0 + pl.phase) * 0.012 * t + sin(ang * 12.0 - pl.phase) * 0.005 * t * t;
+    float flutter = sin(time * 3.8 + pl.phase + ang * 2.0) * 0.004 * wind * t;
+    float zCup = pl.headR * (0.44 * t * t) + ruffle + flutter;
+    // Scalloped 4-petal outer rim
+    float outerR = pl.headR * (0.86 + 0.14 * abs(cos(ang * 2.0 + pl.phase)));
+    float d2d = max(pl.headR * 0.12 - rho, rho - outerR);
+    vec2 wP = vec2(d2d, abs(q.z - zCup) - 0.0020);
+    float dPetal = (min(max(wP.x, wP.y), 0.0) + length(max(wP, 0.0))) * 0.72;
+    if (dPetal < bestD) { bestD = dPetal; bestMat = MAT_POPPY_PETAL; }
+  }
+
+  return vec2(bestD, float(bestMat));
+}
+
+// ---------------------------------------------------------------------------
+// WORLD 4: Dutch Striped Tulip Fields (Crisp 6-Petal Goblet + Broad Lance Leaves!)
+// ---------------------------------------------------------------------------
+vec2 mapTulipPlant(vec3 p, PlantData pl) {
+  float relY = p.y - pl.basePos.y;
+  float s = clamp(relY / max(pl.height, 0.15), 0.0, 1.0);
+
+  vec2 stemXZ = mix(pl.basePos.xz, pl.headPos.xz, s * s);
+  float dStemXZ = length(p.xz - stemXZ) - mix(0.013, 0.009, s);
+  float dStemY = max(-relY, relY - (pl.height - 0.01));
+  float bestD = (length(max(vec2(dStemXZ, dStemY), 0.0)) + min(max(dStemXZ, dStemY), 0.0)) * 0.85;
+  int bestMat = MAT_TULIP_LEAF;
+
+  // Pair of broad waxy blue-green tulip lance leaves sweeping upward from the base
+  if (relY > 0.01 && relY < pl.height * 0.88) {
+    vec2 lp = p.xz - stemXZ;
+    float rXZ = length(lp);
+    if (rXZ < 0.22) {
+      float lang = atan(lp.y, lp.x);
+      float foldA = mod(lang + pl.phase + PI * 0.5, PI) - PI * 0.5;
+      float ls = clamp(relY / max(pl.height * 0.78, 0.12), 0.0, 1.0);
+      float rCurve = 0.014 + 0.115 * pow(ls, 0.78);
+      float halfW = 0.042 * sin(ls * PI);
+      float v = abs(foldA) * max(rXZ, 0.01);
+      float dLeaf = max(abs(rXZ - rCurve) - 0.0045, v - halfW);
+      dLeaf = max(dLeaf, relY - pl.height * 0.82) * 0.72;
+      if (dLeaf < bestD) { bestD = dLeaf; bestMat = MAT_TULIP_LEAF; }
+    }
+  }
+
+  // Sculpted 6-petal ovoid goblet tulip cup perched upright on the stem!
+  vec3 relH = p - (pl.headPos + vec3(0.0, pl.headR * 0.75, 0.0));
+  float dBound = length(relH) - (pl.headR * 1.45);
+  if (dBound < bestD) {
+    float hCup = pl.headR * 1.65;
+    float u = clamp((relH.y + hCup * 0.5) / hCup, 0.0, 1.0);
+    float rho = length(relH.xz);
+    float ang = atan(relH.z, relH.x);
+    // Classic ovoid tulip goblet profile with subtle 6-petal overlapping ridges
+    float lobe = 1.0 + 0.065 * cos(ang * 6.0 + pl.phase) * smoothstep(0.15, 0.9, u);
+    float cupR = pl.headR * 0.84 * pow(sin(u * 0.84 * PI), 0.62) * lobe;
+    float dWall = abs(rho - cupR) - 0.0042;
+    // Closed rounded bottom, open rim at top (u == 1.0)
+    float dCapY = max(-hCup * 0.5 - relH.y, relH.y - hCup * 0.5);
+    float dCup = max(dWall, dCapY);
+    // Solid rounded chalice base
+    float dBase = length(vec3(relH.x, (relH.y + hCup * 0.36) * 1.25, relH.z)) - pl.headR * 0.58;
+    float dTulip = min(dCup, dBase) * 0.74;
+    if (dTulip < bestD) { bestD = dTulip; bestMat = MAT_TULIP_PETAL; }
+  }
+
+  return vec2(bestD, float(bestMat));
+}
+
+// ---------------------------------------------------------------------------
+// WORLD 5: Dandelion Wish Meadow (Glowing Backlit Gossamer Seed-Head Globes!)
+// ---------------------------------------------------------------------------
+vec2 mapDandelionPlant(vec3 p, PlantData pl) {
+  float relY = p.y - pl.basePos.y;
+  float s = clamp(relY / max(pl.height, 0.15), 0.0, 1.0);
+
+  vec2 stemXZ = mix(pl.basePos.xz, pl.headPos.xz, s * s) + pl.midBow * sin(s * PI);
+  float dStemXZ = length(p.xz - stemXZ) - mix(0.010, 0.007, s);
+  float dStemY = max(-relY, relY - pl.height);
+  float bestD = (length(max(vec2(dStemXZ, dStemY), 0.0)) + min(max(dStemXZ, dStemY), 0.0)) * 0.85;
+  int bestMat = MAT_STALK;
+
+  // Airy spherical white gossamer seed-head puffball (or ~18% bright yellow dandelion bloom!)
+  vec3 relH = p - pl.headPos;
+  float dS = length(relH);
+  float isGold = step(0.82, hash21(pl.cellId + vec2(17.3, -8.9)));
+  if (dS < pl.headR * 1.35) {
+    if (isGold > 0.5) {
+      // Flat tufted sunny yellow dandelion blossom
+      vec3 q = relH;
+      float rXZ = length(q.xz);
+      float ang = atan(q.z, q.x);
+      float fluff = 0.008 * sin(ang * 18.0 + pl.phase);
+      float dBl = (length(vec3(q.x, q.y * 2.1, q.z)) - (pl.headR * 0.82 + fluff)) * 0.72;
+      if (dBl < bestD) { bestD = dBl; bestMat = MAT_DAND_GOLD; }
+    } else {
+      // Delicate gossamer spherical dandelion wish globe with radial seed-tuft surface ripple!
+      vec3 dirH = relH / max(dS, 1e-4);
+      float tufts = sin(dirH.x * 26.0 + pl.phase) * sin(dirH.y * 26.0) * sin(dirH.z * 26.0) * 0.0065;
+      float dPuff = (dS - (pl.headR + tufts)) * 0.78;
+      if (dPuff < bestD) { bestD = dPuff; bestMat = MAT_DAND_PUFF; }
+    }
+  }
+
+  return vec2(bestD, float(bestMat));
+}
+
+// ---------------------------------------------------------------------------
+// Unified 6-World Single-Plant SDF + Single-Copy Zero-Loop Normal
 // ---------------------------------------------------------------------------
 vec2 mapPlant(vec3 p, PlantData pl, int worldId, float lod, float time, float wind, int zero) {
-  if (worldId == WORLD_LAVENDER) {
-    return mapLavenderPlant(p, pl, lod, time, wind, zero);
-  }
-  if (worldId == WORLD_ALIEN) {
-    return mapAlienPlant(p, pl, lod, time, wind, zero);
-  }
+  if (worldId == WORLD_LAVENDER)  return mapLavenderPlant(p, pl, lod, time, wind, zero);
+  if (worldId == WORLD_ALIEN)     return mapAlienPlant(p, pl, lod, time, wind, zero);
+  if (worldId == WORLD_POPPY)     return mapPoppyPlant(p, pl, time, wind);
+  if (worldId == WORLD_TULIP)     return mapTulipPlant(p, pl);
+  if (worldId == WORLD_DANDELION) return mapDandelionPlant(p, pl);
+
   vec2 res = vec2(1e6, float(MAT_STALK));
   if (p.y > pl.headPos.y - pl.headR * 1.18) {
     res = mapFlowerHead(p, pl, lod, time, wind, zero);
@@ -701,7 +876,7 @@ struct HitInfo {
 };
 
 // ---------------------------------------------------------------------------
-// Seamless Far Rolling Canopy Heightfield per World (52m -> 520m)
+// Seamless Far Rolling Canopy Heightfield Across All 6 Worlds (52m -> 520m)
 // ---------------------------------------------------------------------------
 float farCanopySurfaceH(vec2 p, int worldId) {
   float h = terrainH(p);
@@ -710,11 +885,20 @@ float farCanopySurfaceH(vec2 p, int worldId) {
   float fertility = vnoise2(p * 0.085 + vec2(2.3, -4.1));
 
   if (worldId == WORLD_LAVENDER) {
-    // Classic undulating furrowed Provence lavender hedgerows!
     float furrow = 0.5 + 0.5 * cos(p.x * (PI / CELL_X));
     float rowH = mix(0.32, 0.84, furrow) * mix(0.85, 1.15, fertility);
     float tufts = (vnoise2(p * 1.4) - 0.5) * 0.14;
     return h + (rowH + tufts) * pathMask;
+  }
+  if (worldId == WORLD_TULIP) {
+    float furrow = 0.5 + 0.5 * cos(p.x * (PI / (CELL_X * 1.5)));
+    float rowH = mix(0.45, 0.78, furrow) * mix(0.90, 1.10, fertility);
+    return h + rowH * pathMask;
+  }
+  if (worldId == WORLD_POPPY || worldId == WORLD_DANDELION) {
+    float meadowH = mix(0.72, 1.12, fertility);
+    float tufts = (vnoise2(p * 1.3) - 0.5) * 0.22;
+    return h + (meadowH + tufts) * pathMask;
   }
 
   float canopyH = (worldId == WORLD_ALIEN)
@@ -725,7 +909,7 @@ float farCanopySurfaceH(vec2 p, int worldId) {
 }
 
 // ---------------------------------------------------------------------------
-// Primary Multi-World Ray Tracer (Supports Bounded maxDist for See-Through Portals!)
+// Primary 6-World Ray Tracer (Supports Bounded maxDist for See-Through Portals!)
 // ---------------------------------------------------------------------------
 HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float wind, float maxDist, int zero) {
   HitInfo hit;
@@ -754,7 +938,8 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
   float tDeltaZ = abs(1.0 / d.y);
 
   int iz = int(floor(o.y));
-  float rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+  bool aligned = usesAlignedRows(worldId);
+  float rowShift = aligned ? 0.0 : rowShiftForZ(iz);
   float sx = o.x + rowShift;
   int ix = int(floor(sx));
 
@@ -777,7 +962,7 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
         return hit;
       }
 
-      // 1A. EXACT Continuous Terrain Surface Crossing inside [t, tNext]
+      // 1A. Exact Continuous Terrain Surface Crossing inside [t, tNext]
       vec3 p0 = ro + rd * t;
       vec3 p1 = ro + rd * tNext;
       float g0 = terrainH(p0.xz);
@@ -810,9 +995,9 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
         bestT = terrainEndT;
       }
 
-      // 1B. Individual Plant (Sunflower / Lavender Bush / Alien Bioluminescent Flower!)
+      // 1B. Individual Plant across all 6 worlds!
       float approxG = 0.5 * (g0 + g1);
-      float maxPlH = (worldId == WORLD_LAVENDER) ? 1.25 : 2.55;
+      float maxPlH = (worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.55 : 1.48;
       if (rMinY < approxG + maxPlH && rMaxY > approxG - 0.15 && t < bestT) {
         PlantData pl = makePlant(ivec2(ix, iz), worldId, sunDir, time, wind, ro);
         if (pl.exists) {
@@ -822,10 +1007,10 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
             vec2 bLav = intersectVertCylinder(ro, rd, pl.basePos.xz, pl.headR + 0.08, pl.basePos.y - 0.04, pl.basePos.y + pl.height + 0.08);
             tEnter = max(t, bLav.x);
             tExit = min(bestT, bLav.y);
-          } else if (rMinY < pl.headPos.y + pl.headR + 0.12) {
-            vec2 bHead = intersectSphere(ro, rd, pl.headPos, pl.headR * 1.25);
+          } else if (rMinY < pl.headPos.y + pl.headR * 1.55 + 0.10) {
+            vec2 bHead = intersectSphere(ro, rd, pl.headPos + vec3(0.0, (worldId == WORLD_TULIP) ? pl.headR * 0.7 : 0.0, 0.0), pl.headR * 1.45);
             vec2 bodyXZ = pl.basePos.xz + pl.topOffset * 0.45;
-            vec2 bBody = intersectVertCylinder(ro, rd, bodyXZ, 0.34, pl.basePos.y - 0.04, pl.headPos.y + 0.08);
+            vec2 bBody = intersectVertCylinder(ro, rd, bodyXZ, (worldId >= WORLD_POPPY) ? 0.24 : 0.34, pl.basePos.y - 0.04, pl.headPos.y + pl.headR * 1.4);
             tEnter = max(t, min(bHead.x, bBody.x));
             tExit  = min(bestT, max(bHead.y, bBody.y));
             if (bHead.x > bHead.y) { tEnter = max(t, bBody.x); tExit = min(bestT, bBody.y); }
@@ -892,7 +1077,7 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
       t = tMaxZ;
       iz += stepZ;
       tMaxZ += tDeltaZ;
-      rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+      rowShift = aligned ? 0.0 : rowShiftForZ(iz);
       sx = (o.x + d.x * t) + rowShift;
       ix = int(floor(sx));
       tMaxX = t + ((float(ix) + (d.x > 0.0 ? 1.0 : 0.0)) - sx) / d.x;
@@ -961,7 +1146,8 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
   float tDeltaZ = abs(1.0 / d.y);
 
   int iz = int(floor(o.y));
-  float rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+  bool aligned = usesAlignedRows(worldId);
+  float rowShift = aligned ? 0.0 : rowShiftForZ(iz);
   float sx = o.x + rowShift;
   int ix = int(floor(sx));
 
@@ -971,7 +1157,7 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
   float t = 0.03;
   float vis = 1.0;
   float petalTrans = 0.0;
-  float maxCheckH = (worldId == WORLD_LAVENDER) ? 1.15 : 2.45;
+  float maxCheckH = (worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.45 : 1.35;
 
   for (int i = zero; i < 14; i++) {
     float tNext = min(tMaxX, tMaxZ);
@@ -992,12 +1178,13 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
         float fertility = vnoise2(cc * 0.085 + vec2(2.3, -4.1));
         float vergeScale = mix(0.84, 1.0, smoothstep(1.12, 2.4, dPath));
 
-        if (worldId == WORLD_LAVENDER) {
-          float plH = mix(0.62, 0.96, clamp(0.4 * fertility + 0.6 * h1.z, 0.0, 1.0)) * vergeScale;
-          vec3 cPos = vec3(cc.x, gh + plH * 0.45, cc.y);
+        if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
+          float plH = ((worldId == WORLD_TULIP) ? 0.72 : 0.96) * vergeScale;
+          vec3 cPos = vec3(cc.x, gh + plH * 0.65, cc.y);
           float proj = max(dot(cPos - ro, sunDir), 0.0);
           float dC = length((ro + sunDir * proj) - cPos);
-          vis *= 1.0 - (1.0 - smoothstep(0.18, 0.36, dC)) * 0.72;
+          float radOcc = (worldId == WORLD_LAVENDER) ? 0.34 : 0.16;
+          vis *= 1.0 - (1.0 - smoothstep(radOcc * 0.45, radOcc, dC)) * 0.58;
         } else {
           float plH = mix(1.22, 2.16, clamp(0.38 * fertility + 0.62 * h1.z, 0.0, 1.0)) * vergeScale;
           float headR = mix(0.148, 0.206, h2.z) * mix(0.90, 1.0, vergeScale);
@@ -1037,7 +1224,7 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
       t = tMaxZ;
       iz += stepZ;
       tMaxZ += tDeltaZ;
-      rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+      rowShift = aligned ? 0.0 : rowShiftForZ(iz);
       sx = (o.x + d.x * t) + rowShift;
       ix = int(floor(sx));
       tMaxX = t + ((float(ix) + (d.x > 0.0 ? 1.0 : 0.0)) - sx) / d.x;
@@ -1048,8 +1235,7 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
 }
 
 // ---------------------------------------------------------------------------
-// Multi-World Planar Reflection Tracer for Rainwater Puddles (18-cell DDA!)
-// Reflects Sunflowers, Purple Lavender Spikes, OR Glowing Alien Blooms + Giant Ringed Planet!
+// 6-World Planar Reflection Tracer for Rainwater Puddles (18-cell DDA!)
 // ---------------------------------------------------------------------------
 vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time, float wind, int zero) {
   vec2 o = ro.xz / vec2(CELL_X, CELL_Z);
@@ -1063,7 +1249,8 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
   float tDeltaZ = abs(1.0 / d.y);
 
   int iz = int(floor(o.y));
-  float rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+  bool aligned = usesAlignedRows(worldId);
+  float rowShift = aligned ? 0.0 : rowShiftForZ(iz);
   float sx = o.x + rowShift;
   int ix = int(floor(sx));
 
@@ -1095,16 +1282,18 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
         float fertility = vnoise2(cc * 0.085 + vec2(2.3, -4.1));
         float vergeScale = mix(0.84, 1.0, smoothstep(1.12, 2.4, dPath));
 
-        if (worldId == WORLD_LAVENDER) {
-          float plH = mix(0.62, 0.96, clamp(0.4 * fertility + 0.6 * h1.z, 0.0, 1.0)) * vergeScale;
-          vec3 lavTop = vec3(cc.x, gh + plH * 0.72, cc.y);
-          vec2 bL = intersectSphere(ro, rd, lavTop, 0.32);
+        if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
+          float plH = ((worldId == WORLD_TULIP) ? 0.72 : 0.96) * vergeScale;
+          float rRefl = (worldId == WORLD_LAVENDER) ? 0.30 : 0.16;
+          vec3 topPos = vec3(cc.x, gh + plH * 0.85, cc.y);
+          vec2 bL = intersectSphere(ro, rd, topPos, rRefl);
           if (bL.x < bL.y && bL.y > t && bL.x < tNext + 0.25) {
             float th = max(bL.x, t);
-            vec3 hp = ro + rd * th;
-            float isSpike = smoothstep(gh + plH * 0.42, gh + plH * 0.72, hp.y);
-            vec3 lavCol = mix(vec3(0.14, 0.21, 0.16), vec3(0.48, 0.20, 0.74), isSpike);
-            vec3 col = lavCol * (keyCol * 0.26 + ambCol);
+            vec3 bloomCol = (worldId == WORLD_LAVENDER) ? vec3(0.48, 0.20, 0.78)
+                          : (worldId == WORLD_POPPY)    ? vec3(0.92, 0.08, 0.06)
+                          : (worldId == WORLD_TULIP)    ? getTulipBandColor(cc.x)
+                          : vec3(0.95, 0.96, 0.92);
+            vec3 col = bloomCol * (keyCol * 0.26 + ambCol);
             return applyWorldHaze(col, th, rd, ro, worldId, sunDir, moonDir);
           }
         } else {
@@ -1153,7 +1342,7 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
       t = tMaxZ;
       iz += stepZ;
       tMaxZ += tDeltaZ;
-      rowShift = (worldId == WORLD_LAVENDER) ? 0.0 : rowShiftForZ(iz);
+      rowShift = aligned ? 0.0 : rowShiftForZ(iz);
       sx = (o.x + d.x * t) + rowShift;
       ix = int(floor(sx));
       tMaxX = t + ((float(ix) + (d.x > 0.0 ? 1.0 : 0.0)) - sx) / d.x;

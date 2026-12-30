@@ -1,10 +1,10 @@
 /**
  * Pass 1 World Fragment Shader (`SceneWorld`):
- * - TRUE SEE-THROUGH GLOWING TRIANGULAR DIMENSIONAL PORTALS:
- *   Rays entering the open glowing triangle seamlessly switch worlds mid-ray (single zero-loop
- *   `traceScene` binary -> fast compile!) revealing the Lavender Field at opposite time of day OR
- *   the Alien Bioluminescent World + HUGE Ringed Gas Giant Planet with exact 1:1 3D parallax!
- * - Multi-world photorealistic shading across Sunflowers, Provence Lavender, and Alien Bioluminescence
+ * - TRUE SEE-THROUGH GLOWING TRIANGULAR DIMENSIONAL PORTALS (works from BOTH front & back!)
+ * - 6 Distinct Photorealistic Pure-Math Realms:
+ *     0: Sunflower Valley       1: Provence Lavender Field
+ *     2: Alien World (Deep Space & Ringed Planet)
+ *     3: Crimson Poppy Meadow   4: Dutch Striped Tulip Fields   5: Dandelion Wish Meadow
  * - Planar-reflective puddles, glowing portal spill light, and vintage tungsten bicycle headlamp
  */
 (function (global) {
@@ -35,18 +35,15 @@ uniform vec3  uMoonDir;
 uniform float uWind;
 uniform int   uHdrMode;
 
-// Puddle tire splash ripple: (worldX, worldZ, splashTime, intensity)
 uniform vec4  uSplash;
 
-// Vintage Bicycle Headlamp spotlight
 uniform vec3  uLampPos;
 uniform vec3  uLampDir;
 uniform float uLampPower;
 
-// Active Glowing Triangular Portal ahead on the trail!
-uniform vec3  uPortalPos;     // Ground center on trail (x, y, z)
-uniform vec4  uPortalBasis;   // (fwdX, fwdZ, halfBaseW, triHeight)
-uniform vec4  uPortalInfo;    // (active [0/1], destWorld [0/1/2], fade [0..1], pulse)
+uniform vec3  uPortalPos;
+uniform vec4  uPortalBasis;
+uniform vec4  uPortalInfo;
 uniform vec3  uDestSunDir;
 uniform vec3  uDestMoonDir;
 
@@ -56,7 +53,7 @@ ${NS.SUNFLOWER_GLSL}
 vec3 computeHitNormal(HitInfo hit, int zero) {
   vec3 P = hit.pos;
   if ((hit.mat >= MAT_STALK && hit.mat <= MAT_PETAL) ||
-      (hit.mat >= MAT_LAV_BUSH && hit.mat <= MAT_ALIEN_CORE)) {
+      (hit.mat >= MAT_LAV_BUSH && hit.mat <= MAT_DAND_GOLD && hit.mat != MAT_PORTAL_FRAME)) {
     return calcPlantNormal(P, hit.plant, hit.worldId, hit.lod, uTime, uWind, hit.t, zero);
   }
   if (hit.mat == MAT_GRASS) {
@@ -86,7 +83,6 @@ vec3 evalHeadlampLight(vec3 P, vec3 N, vec3 albedo) {
   return albedo * vec3(1.0, 0.78, 0.42) * (cone * atten * ndl * uLampPower * 4.8);
 }
 
-// Soft radiant colored light cast by the Glowing Triangular Portal onto the trail, puddles & nearby plants!
 vec3 evalPortalSpillLight(vec3 P, vec3 N, vec3 albedo) {
   if (uPortalInfo.x < 0.5 || uPortalInfo.z < 0.02) return vec3(0.0);
   vec3 pMid = uPortalPos + vec3(0.0, 1.35, 0.0);
@@ -101,31 +97,24 @@ vec3 evalPortalSpillLight(vec3 P, vec3 N, vec3 albedo) {
   return albedo * pCol * (atten * ndl * 1.45 * uPortalInfo.z);
 }
 
-// ---------------------------------------------------------------------------
-// Radiant Sculpted Glowing Triangular Portal Monolith Frame Shading!
-// ---------------------------------------------------------------------------
 vec3 shadePortalFrame(vec3 P, vec3 rd, float tFrame, vec4 pEval, vec3 sunDir, vec3 moonDir, int curWorld) {
-  float dTri = pEval.x; // 0.0 at inner edge -> ~0.18 at outer edge
+  float dTri = pEval.x;
   float lx = pEval.y;
   float ly = pEval.z;
 
   vec3 baseGlow = getPortalGlowColor(uPortalInfo.y);
   vec3 accGlow  = getPortalAccentColor(uPortalInfo.y);
 
-  // Traveling luminous energy pulses sweeping up the triangular sides toward the apex!
   float pulse1 = 0.5 + 0.5 * sin(ly * 3.8 - uTime * 3.2 + abs(lx) * 2.2);
   float pulse2 = 0.5 + 0.5 * sin(ly * 8.5 + uTime * 2.1 - abs(lx) * 5.0);
   vec3 glowCol = mix(baseGlow, accGlow, pulse1 * 0.55 + pulse2 * 0.20);
 
-  // Cross-section profile of the 18cm-wide triangular monolith frame:
-  // Inner glowing plasma channel (0..0.065m), sleek beveled obsidian-gold arch rib, outer neon rim!
   float innerCore = 1.0 - smoothstep(0.00, 0.068, dTri);
   float midRibbon = exp(-pow((dTri - 0.095) / 0.022, 2.0));
   float outerEdge = 1.0 - smoothstep(0.145, 0.195, dTri);
 
   vec3 darkMetal = vec3(0.04, 0.045, 0.065);
   vec3 col = darkMetal * 0.45 + glowCol * (innerCore * 4.8 + midRibbon * 2.4 + outerEdge * 0.85);
-  // Extra sizzling white-hot core right along the inner portal threshold!
   col += vec3(1.0, 0.96, 1.0) * smoothstep(0.032, 0.0, dTri) * (1.8 + 0.6 * pulse2);
 
   col *= uPortalInfo.z;
@@ -133,7 +122,7 @@ vec3 shadePortalFrame(vec3 P, vec3 rd, float tFrame, vec4 pEval, vec3 sunDir, ve
 }
 
 // ---------------------------------------------------------------------------
-// Multi-World Photorealistic Botanical, Lavender & Bioluminescent Alien Shading
+// 6-World Photorealistic Botanical, Meadow & Alien Bioluminescent Shading
 // ---------------------------------------------------------------------------
 vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero) {
   vec3 P = hit.pos;
@@ -141,7 +130,8 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
   vec3 N = computeHitNormal(hit, zero);
 
   bool flipped = false;
-  if (dot(N, rd) > 0.0 && (hit.mat == MAT_PETAL || hit.mat == MAT_LEAF || hit.mat == MAT_GRASS || hit.mat == MAT_ALIEN_PETAL)) {
+  if (dot(N, rd) > 0.0 && (hit.mat == MAT_PETAL || hit.mat == MAT_LEAF || hit.mat == MAT_GRASS ||
+      hit.mat == MAT_ALIEN_PETAL || hit.mat == MAT_POPPY_PETAL || hit.mat == MAT_TULIP_LEAF || hit.mat == MAT_TULIP_PETAL)) {
     N = -N;
     flipped = true;
   }
@@ -152,8 +142,7 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
   bool isAlien = (wid == WORLD_ALIEN);
   float nightAmt = isAlien ? 1.0 : getNightFactor(Lsun);
 
-  // In Alien World, soft planetary cyan-violet light comes from the huge ringed planet overhead!
-  vec3 L = isAlien ? normalize(vec3(0.20, 0.48, 0.85)) : ((nightAmt > 0.6) ? Lmoon : Lsun);
+  vec3 L = isAlien ? normalize(vec3(0.16, 0.44, 0.88)) : ((nightAmt > 0.6) ? Lmoon : Lsun);
   vec3 keyCol = isAlien ? vec3(0.22, 0.56, 0.78) * 0.85 : (getSunColor(Lsun) + getMoonColor(Lsun));
   vec3 H = normalize(L + V);
 
@@ -179,7 +168,7 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
 
   float gH = terrainH(P.xz);
   float aboveGround = max(P.y - gH, 0.0);
-  float canopyAO = mix(0.34, 1.0, smoothstep(0.0, (wid == WORLD_LAVENDER) ? 0.65 : 1.45, aboveGround));
+  float canopyAO = mix(0.34, 1.0, smoothstep(0.0, (wid == WORLD_SUNFLOWER || wid == WORLD_ALIEN) ? 1.45 : 0.72, aboveGround));
 
   vec3 albedo = vec3(0.5);
   vec3 emissive = vec3(0.0);
@@ -192,7 +181,7 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
   float microAO = 1.0;
 
   // =========================================================================
-  // WORLD 0 MATERIALS: PHOTOREALISTIC SUNFLOWERS
+  // WORLD 0: SUNFLOWERS
   // =========================================================================
   if (hit.mat == MAT_DISC) {
     vec3 rel = P - hit.plant.headPos;
@@ -276,10 +265,10 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     float s = clamp((P.y - hit.plant.basePos.y) / max(hit.plant.height, 0.1), 0.0, 1.0);
     float ang = atan(P.z - hit.plant.basePos.z, P.x - hit.plant.basePos.x);
     float fibNoise = fbm2(vec2(ang * 4.0, s * 16.0) + hit.plant.cellId);
-    albedo = mix(vec3(0.048, 0.072, 0.018), vec3(0.062, 0.118, 0.024), smoothstep(0.0, 0.75, s)) * mix(0.82, 1.18, fibNoise);
+    albedo = mix(vec3(0.048, 0.078, 0.018), vec3(0.072, 0.132, 0.028), smoothstep(0.0, 0.75, s)) * mix(0.84, 1.16, fibNoise);
     sssTint = vec3(0.16, 0.28, 0.025);
-    sssStrength = 0.14 * (1.0 - nightAmt * 0.8);
-    roughness = 0.84; specStrength = 0.02; fuzzStrength = 0.74;
+    sssStrength = 0.18 * (1.0 - nightAmt * 0.8);
+    roughness = 0.82; specStrength = 0.02; fuzzStrength = 0.70;
   }
   else if (hit.mat == MAT_LEAF) {
     float s = clamp((P.y - hit.plant.basePos.y) / max(hit.plant.height, 0.1), 0.0, 1.0);
@@ -295,14 +284,12 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     roughness = 0.84; specStrength = 0.022; fuzzStrength = 0.32;
   }
   // =========================================================================
-  // WORLD 1 MATERIALS: PROVENCE LAVENDER FIELD (SILVERY-SAGE + ROYAL VIOLET!)
+  // WORLD 1: PROVENCE LAVENDER
   // =========================================================================
   else if (hit.mat == MAT_LAV_BUSH) {
     float m = fbm2(P.xz * 12.0 + P.y * 9.0);
     float hNorm = clamp((P.y - hit.plant.basePos.y) / max(hit.plant.height * 0.6, 0.1), 0.0, 1.0);
-    vec3 deepSage   = vec3(0.045, 0.078, 0.056);
-    vec3 silverSage = vec3(0.115, 0.165, 0.128);
-    albedo = mix(deepSage, silverSage, smoothstep(0.1, 0.85, hNorm) * 0.65 + m * 0.35);
+    albedo = mix(vec3(0.045, 0.078, 0.056), vec3(0.115, 0.165, 0.128), smoothstep(0.1, 0.85, hNorm) * 0.65 + m * 0.35);
     microAO = mix(0.55, 1.0, smoothstep(0.05, 0.75, hNorm));
     sssTint = vec3(0.14, 0.24, 0.16);
     sssStrength = 0.24 * (1.0 - nightAmt * 0.75);
@@ -312,14 +299,8 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     float hNorm = clamp((P.y - (hit.plant.basePos.y + hit.plant.height * 0.32)) / max(hit.plant.height * 0.68, 0.1), 0.0, 1.0);
     float buds = vnoise2(vec2(P.x * 48.0 + P.z * 32.0, P.y * 55.0));
     float varHue = hash21(hit.plant.cellId + vec2(3.3, 9.7));
-
-    vec3 royalViolet = vec3(0.24, 0.075, 0.58);
-    vec3 amethyst    = vec3(0.46, 0.18,  0.84);
-    vec3 paleLilac   = vec3(0.68, 0.42,  0.96);
-
-    albedo = mix(royalViolet, amethyst, smoothstep(0.12, 0.78, hNorm) * 0.72 + buds * 0.28);
-    albedo = mix(albedo, paleLilac, smoothstep(0.62, 1.0, hNorm) * (0.45 + 0.55 * varHue));
-    // Soft moonlit radiance so purple lavender still reads unmistakably violet at night!
+    albedo = mix(vec3(0.24, 0.075, 0.58), vec3(0.46, 0.18, 0.84), smoothstep(0.12, 0.78, hNorm) * 0.72 + buds * 0.28);
+    albedo = mix(albedo, vec3(0.68, 0.42, 0.96), smoothstep(0.62, 1.0, hNorm) * (0.45 + 0.55 * varHue));
     emissive = albedo * 0.045 * nightAmt;
     sssTint = vec3(0.74, 0.28, 1.05);
     sssStrength = 0.68 * (1.0 - nightAmt * 0.7);
@@ -327,7 +308,7 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     canopyAO = mix(0.78, 1.0, canopyAO);
   }
   // =========================================================================
-  // WORLD 2 MATERIALS: ALIEN BIOLUMINESCENT FLORA (CYAN, TURQUOISE & ORCHID!)
+  // WORLD 2: ALIEN BIOLUMINESCENT FLORA
   // =========================================================================
   else if (hit.mat == MAT_ALIEN_STEM) {
     float s = clamp((P.y - hit.plant.basePos.y) / max(hit.plant.height, 0.1), 0.0, 1.0);
@@ -344,7 +325,6 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     float species = hash21(hit.plant.cellId + vec2(5.1, 8.3));
     float pulse = 0.78 + 0.22 * sin(uTime * 1.8 + hit.plant.phase);
 
-    // Three vivid harmonious bioluminescent alien flora color morphs!
     vec3 pCyan   = mix(vec3(0.04, 0.42, 0.85), vec3(0.10, 1.35, 1.48), smoothstep(0.15, 0.95, rNorm));
     vec3 pOrchid = mix(vec3(0.45, 0.08, 0.82), vec3(1.48, 0.24, 1.25), smoothstep(0.15, 0.95, rNorm));
     vec3 pMint   = mix(vec3(0.05, 0.55, 0.52), vec3(0.28, 1.45, 0.92), smoothstep(0.15, 0.95, rNorm));
@@ -352,7 +332,6 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     vec3 bioCol = (species < 0.48) ? pCyan : ((species < 0.82) ? pOrchid : pMint);
     float ribs = 0.75 + 0.25 * sin(atan(rel.z, rel.x) * 24.0);
     albedo = bioCol * 0.32;
-    // HDR glowing luminescent translucent petals -> triggers silky Jimenez bloom!
     emissive = bioCol * (0.58 + 0.95 * smoothstep(0.30, 1.0, rNorm)) * ribs * pulse;
     roughness = 0.28; specStrength = 0.12; fuzzStrength = 0.55;
     canopyAO = 1.0;
@@ -367,7 +346,79 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     canopyAO = 1.0;
   }
   // =========================================================================
-  // TRAILS & SOIL + ORGANIC PLANAR-REFLECTIVE RAINWATER PUDDLES (ALL 3 WORLDS!)
+  // WORLD 3: CRIMSON POPPY MEADOW (SILKY SCARLET PETALS + JET-BLACK HEARTS!)
+  // =========================================================================
+  else if (hit.mat == MAT_POPPY_PETAL) {
+    vec3 rel = P - hit.plant.headPos;
+    float rNorm = clamp(length(rel) / max(hit.plant.headR, 0.02), 0.0, 1.0);
+    float crinkle = vnoise2(P.xz * 38.0 + P.y * 24.0 + hit.plant.cellId);
+    float hueVar = hash21(hit.plant.cellId + vec2(6.2, -4.1));
+    // Dark ink-black spot at petal base transitioning into blazing vermilion-crimson silk!
+    vec3 baseSpot = vec3(0.035, 0.008, 0.010);
+    vec3 deepRed  = mix(vec3(0.76, 0.032, 0.018), vec3(0.92, 0.068, 0.022), hueVar);
+    vec3 brightVerm = vec3(1.00, 0.125, 0.028);
+    albedo = mix(baseSpot, deepRed, smoothstep(0.18, 0.36, rNorm));
+    albedo = mix(albedo, brightVerm, smoothstep(0.50, 0.95, rNorm) * (0.65 + 0.35 * crinkle));
+    // Translucent ruby stained-glass backlight!
+    sssTint = vec3(1.18, 0.09, 0.03);
+    sssStrength = 1.18 * smoothstep(0.22, 0.78, rNorm) * (1.0 - nightAmt * 0.75);
+    roughness = 0.36; specStrength = 0.06; fuzzStrength = 0.34;
+    canopyAO = mix(0.84, 1.0, canopyAO);
+  }
+  else if (hit.mat == MAT_POPPY_CENTER) {
+    float grain = vnoise2(P.xz * 90.0 + P.y * 90.0);
+    albedo = mix(vec3(0.012, 0.010, 0.014), vec3(0.055, 0.062, 0.025), smoothstep(0.55, 0.9, grain));
+    roughness = 0.92; specStrength = 0.02; fuzzStrength = 0.65;
+  }
+  // =========================================================================
+  // WORLD 4: DUTCH STRIPED TULIP FIELDS (WAXY LANCE LEAVES + RAINBOW ROWS!)
+  // =========================================================================
+  else if (hit.mat == MAT_TULIP_LEAF) {
+    float s = clamp((P.y - hit.plant.basePos.y) / max(hit.plant.height, 0.1), 0.0, 1.0);
+    float streak = sin((P.x + P.z) * 45.0) * 0.5 + 0.5;
+    // Authentic waxy glaucous blue-green tulip foliage!
+    albedo = mix(vec3(0.035, 0.095, 0.065), vec3(0.078, 0.185, 0.118), s * 0.75 + streak * 0.25);
+    sssTint = vec3(0.14, 0.32, 0.18);
+    sssStrength = 0.28 * (1.0 - nightAmt * 0.8);
+    roughness = 0.44; specStrength = 0.055; fuzzStrength = 0.22;
+  }
+  else if (hit.mat == MAT_TULIP_PETAL) {
+    float uCup = clamp((P.y - hit.plant.headPos.y) / max(hit.plant.headR * 1.65, 0.02), 0.0, 1.0);
+    vec3 rowCol = getTulipBandColor(hit.plant.cellCenter.x);
+    float varShade = 0.90 + 0.20 * hash21(hit.plant.cellId + vec2(4.4, 7.1));
+    // Satiny waxy tulip petal gradient (richer deep base -> luminous translucent rim!)
+    albedo = mix(rowCol * 0.62, min(rowCol * 1.15, vec3(1.0)), smoothstep(0.12, 0.88, uCup)) * varShade;
+    sssTint = rowCol * 1.05;
+    sssStrength = 0.72 * (0.45 + 0.55 * uCup) * (1.0 - nightAmt * 0.75);
+    roughness = 0.32; specStrength = 0.075; fuzzStrength = 0.26;
+    canopyAO = mix(0.84, 1.0, canopyAO);
+  }
+  // =========================================================================
+  // WORLD 5: DANDELION WISH MEADOW (LUMINOUS BACKLIT WHITE GOSSAMER GLOBES!)
+  // =========================================================================
+  else if (hit.mat == MAT_DAND_PUFF) {
+    vec3 dirH = normalize(P - hit.plant.headPos + vec3(1e-5));
+    float pappus = vnoise2(vec2(atan(dirH.z, dirH.x) * 14.0, dirH.y * 28.0) + hit.plant.cellId);
+    float fineFib = sin(dirH.x * 64.0) * cos(dirH.y * 64.0) * sin(dirH.z * 64.0) * 0.5 + 0.5;
+    // Airy pearlescent ivory-white dandelion seed puffball with luminous backlit cotton halo!
+    albedo = mix(vec3(0.76, 0.74, 0.68), vec3(0.99, 0.98, 0.95), pappus * 0.6 + fineFib * 0.4);
+    emissive = vec3(0.06, 0.08, 0.11) * nightAmt; // Soft moonlit silver sheen at night!
+    sssTint = vec3(1.05, 0.98, 0.86);
+    sssStrength = 1.25 * (1.0 - nightAmt * 0.55);
+    fuzzTint = mix(vec3(1.15, 1.05, 0.88), vec3(0.78, 0.88, 1.10), nightAmt);
+    fuzzStrength = 1.45; // Glowing silky white cotton-pappus rim!
+    roughness = 0.88; specStrength = 0.02;
+    canopyAO = 1.0;
+  }
+  else if (hit.mat == MAT_DAND_GOLD) {
+    float fluff = vnoise2(P.xz * 48.0 + hit.plant.cellId);
+    albedo = mix(vec3(0.92, 0.58, 0.015), vec3(1.0, 0.82, 0.055), fluff);
+    sssTint = vec3(1.0, 0.72, 0.06);
+    sssStrength = 0.65 * (1.0 - nightAmt * 0.75);
+    roughness = 0.62; specStrength = 0.03; fuzzStrength = 0.52;
+  }
+  // =========================================================================
+  // TRAILS & SOIL + ORGANIC PLANAR-REFLECTIVE RAINWATER PUDDLES (ALL 6 WORLDS!)
   // =========================================================================
   else if (hit.mat == MAT_PATH || hit.mat == MAT_SOIL) {
     float dPath = abs(P.x - pathCenterX(P.z));
@@ -384,18 +435,30 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     vec3 dryDirt;
     vec3 darkLoam;
     if (wid == WORLD_LAVENDER) {
-      // Sun-bleached Provençal cream-limestone gravel country path & ochre-terracotta soil!
       dryDirt = mix(vec3(0.36, 0.31, 0.25), vec3(0.50, 0.44, 0.36), nLarge * 0.5 + nMed * 0.5);
       dryDirt = mix(dryDirt, vec3(0.62, 0.56, 0.48), pebble * 0.45);
       darkLoam = mix(vec3(0.16, 0.12, 0.085), vec3(0.25, 0.18, 0.12), nMed);
     } else if (wid == WORLD_ALIEN) {
-      // Iridescent dark obsidian-slate trail & bioluminescent veined moss floor!
       dryDirt = mix(vec3(0.032, 0.056, 0.082), vec3(0.062, 0.105, 0.145), nLarge * 0.5 + nMed * 0.5);
       dryDirt = mix(dryDirt, vec3(0.12, 0.24, 0.32), pebble * 0.35);
       darkLoam = mix(vec3(0.012, 0.028, 0.048), vec3(0.024, 0.058, 0.085), nMed);
-      // Subtle glowing turquoise mycelium veins in the alien soil beside the path!
       float myc = smoothstep(0.76, 0.92, fbm2(P.xz * 3.8 + vec2(1.4, -3.2))) * (1.0 - pathMask);
       emissive += vec3(0.04, 0.42, 0.55) * myc * 0.45;
+    } else if (wid == WORLD_POPPY) {
+      // Sun-baked warm Tuscan terracotta gravel lane
+      dryDirt = mix(vec3(0.24, 0.135, 0.075), vec3(0.36, 0.21, 0.115), nLarge * 0.5 + nMed * 0.5);
+      dryDirt = mix(dryDirt, vec3(0.45, 0.31, 0.20), pebble * 0.42);
+      darkLoam = mix(vec3(0.055, 0.062, 0.022), vec3(0.105, 0.115, 0.036), nMed);
+    } else if (wid == WORLD_TULIP) {
+      // Rich dark Holland polder peat & damp sandy brick-path
+      dryDirt = mix(vec3(0.16, 0.12, 0.085), vec3(0.24, 0.18, 0.13), nLarge * 0.5 + nMed * 0.5);
+      dryDirt = mix(dryDirt, vec3(0.32, 0.25, 0.19), pebble * 0.36);
+      darkLoam = mix(vec3(0.032, 0.024, 0.018), vec3(0.065, 0.048, 0.032), nMed);
+    } else if (wid == WORLD_DANDELION) {
+      // Soft mossy green meadow floor & light sandy woodland footpath
+      dryDirt = mix(vec3(0.25, 0.21, 0.15), vec3(0.36, 0.31, 0.23), nLarge * 0.5 + nMed * 0.5);
+      dryDirt = mix(dryDirt, vec3(0.46, 0.42, 0.34), pebble * 0.38);
+      darkLoam = mix(vec3(0.035, 0.082, 0.026), vec3(0.068, 0.135, 0.042), nMed);
     } else {
       dryDirt = mix(vec3(0.175, 0.118, 0.068), vec3(0.265, 0.182, 0.106), nLarge * 0.55 + nMed * 0.45);
       dryDirt = mix(dryDirt, vec3(0.34, 0.255, 0.17), pebble * 0.38);
@@ -423,7 +486,6 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     specStrength = mix(0.018, 0.048, dampHalo);
     canopyAO = mix(0.42, 0.98, pathMask);
 
-    // --- TRUE PLANAR WATER REFLECTION INSIDE RAINWATER PUDDLES! ---
     if (waterDepth > 0.01 && hit.t < 42.0) {
       vec2 windDrift = P.xz * 7.8 + vec2(-uTime * (1.05 + 0.45 * uWind), -uTime * 0.62);
       float ripX = (vnoise2(windDrift) - 0.5) * 0.028 + (vnoise2(windDrift * 2.7 + 4.1) - 0.5) * 0.014;
@@ -479,7 +541,7 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     }
   }
   // =========================================================================
-  // VERGE GRASS (ADAPTED PER WORLD!)
+  // VERGE GRASS
   // =========================================================================
   else if (hit.mat == MAT_GRASS) {
     float gHeight = clamp((P.y - gH) / 0.28, 0.0, 1.0);
@@ -491,6 +553,10 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
       albedo = mix(vec3(0.052, 0.085, 0.058), vec3(0.18, 0.19, 0.13), smoothstep(0.15, 0.95, gHeight));
       sssTint = vec3(0.24, 0.26, 0.16);
       sssStrength = 0.35 * gHeight * (1.0 - nightAmt * 0.8);
+    } else if (wid == WORLD_DANDELION) {
+      albedo = mix(vec3(0.032, 0.095, 0.024), vec3(0.095, 0.21, 0.055), smoothstep(0.15, 0.95, gHeight));
+      sssTint = vec3(0.22, 0.36, 0.08);
+      sssStrength = 0.48 * gHeight * (1.0 - nightAmt * 0.8);
     } else {
       albedo = mix(vec3(0.026, 0.056, 0.012), mix(vec3(0.068, 0.115, 0.020), vec3(0.22, 0.16, 0.042), dryVar), smoothstep(0.15, 0.95, gHeight));
       sssTint = mix(vec3(0.16, 0.25, 0.024), vec3(0.50, 0.34, 0.05), dryVar);
@@ -500,14 +566,13 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
     canopyAO = mix(0.44, 0.90, gHeight);
   }
   // =========================================================================
-  // SEAMLESS ROLLING FAR CANOPY (54m -> 520m) FOR ALL 3 WORLDS!
+  // SEAMLESS ROLLING FAR CANOPY (54m -> 520m) FOR ALL 6 WORLDS!
   // =========================================================================
   else if (hit.mat == MAT_FAR_CANOPY) {
     float fieldPatch = fbm2(P.xz * 0.028 + vec2(4.2, -1.7));
     float windWave = sin(dot(P.xz, vec2(0.16, 0.11)) - uTime * (1.2 + 0.4 * uWind)) * 0.5 + 0.5;
 
     if (wid == WORLD_LAVENDER) {
-      // Sweeping purple furrowed Valensole Provence hills!
       float furrow = 0.5 + 0.5 * cos(P.x * (PI / CELL_X));
       vec3 troughSage = vec3(0.065, 0.095, 0.072);
       vec3 ridgePurp  = mix(vec3(0.28, 0.10, 0.62), vec3(0.54, 0.26, 0.88), fieldPatch * 0.6 + windWave * 0.4);
@@ -519,7 +584,6 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
       N = normalize(mix(N, terrainNormal(P.xz, 0.8), 0.55));
       canopyAO = mix(0.72, 1.0, 0.5 + 0.5 * N.y);
     } else if (wid == WORLD_ALIEN) {
-      // Rolling dark alien hills glittering with thousands of cyan & magenta glowing blooms!
       vec2 aCell = floor(P.xz / 1.1);
       vec4 ah = hash24(aCell + vec2(17.1, -29.3));
       float dBlob = length(fract(P.xz / 1.1) - 0.5 - (ah.xy - 0.5) * 0.45);
@@ -530,6 +594,43 @@ vec3 shadeHit(HitInfo hit, vec3 ro, vec3 rd, vec3 sunDir, vec3 moonDir, int zero
       roughness = 0.68; fuzzStrength = 0.25;
       N = normalize(mix(N, terrainNormal(P.xz, 0.8), 0.6));
       canopyAO = 0.9;
+    } else if (wid == WORLD_POPPY) {
+      // Sweeping vermilion-scarlet poppy sea dotted across warm olive-gold meadow hills!
+      float bloomNoise = fbm2(P.xz * 0.55);
+      vec3 meadowG = mix(vec3(0.055, 0.095, 0.024), vec3(0.16, 0.14, 0.042), fieldPatch);
+      vec3 scarlet = mix(vec3(0.78, 0.045, 0.022), vec3(0.98, 0.13, 0.032), windWave * 0.5 + bloomNoise * 0.5);
+      float redAmt = smoothstep(0.28, 0.72, bloomNoise + 0.18 * fieldPatch);
+      albedo = mix(meadowG, scarlet, redAmt * 0.86);
+      sssTint = vec3(1.05, 0.10, 0.03);
+      sssStrength = 0.85 * redAmt * (1.0 - nightAmt * 0.8);
+      roughness = 0.72; fuzzStrength = 0.30;
+      N = normalize(mix(N, terrainNormal(P.xz, 0.8), 0.55));
+      canopyAO = mix(0.74, 1.0, 0.5 + 0.5 * N.y);
+    } else if (wid == WORLD_TULIP) {
+      // Iconic Keukenhof Holland rainbow color-striped tulip rows stretching to the horizon!
+      float furrow = 0.5 + 0.5 * cos(P.x * (PI / (CELL_X * 1.5)));
+      vec3 tulipCol = getTulipBandColor(P.x);
+      vec3 leafCol = vec3(0.045, 0.115, 0.075);
+      albedo = mix(leafCol, tulipCol, smoothstep(0.22, 0.75, furrow) * (0.78 + 0.22 * windWave));
+      sssTint = tulipCol * 0.9;
+      sssStrength = 0.58 * furrow * (1.0 - nightAmt * 0.8);
+      roughness = 0.58; fuzzStrength = 0.24;
+      N = normalize(mix(N, terrainNormal(P.xz, 0.8), 0.55));
+      canopyAO = mix(0.76, 1.0, 0.5 + 0.5 * N.y);
+    } else if (wid == WORLD_DANDELION) {
+      // Luminous snow-dusted emerald meadow shimmering with gossamer white dandelion clocks!
+      float puffDens = fbm2(P.xz * 0.62);
+      vec3 emerald = mix(vec3(0.045, 0.125, 0.032), vec3(0.11, 0.20, 0.055), fieldPatch);
+      vec3 pearlW  = vec3(0.95, 0.95, 0.90);
+      float whiteAmt = smoothstep(0.32, 0.74, puffDens + 0.12 * windWave);
+      albedo = mix(emerald, pearlW, whiteAmt * 0.72);
+      emissive = pearlW * 0.03 * whiteAmt * nightAmt;
+      sssTint = vec3(1.0, 0.96, 0.86);
+      sssStrength = 0.92 * whiteAmt * (1.0 - nightAmt * 0.65);
+      fuzzStrength = 0.85 * whiteAmt;
+      roughness = 0.82;
+      N = normalize(mix(N, terrainNormal(P.xz, 0.8), 0.55));
+      canopyAO = mix(0.78, 1.0, 0.5 + 0.5 * N.y);
     } else {
       int iz = int(floor(P.z / CELL_Z));
       float rowShift = rowShiftForZ(iz);
@@ -639,9 +740,6 @@ void main() {
   vec3 destSun = normalize(uDestSunDir);
   vec3 destMoon = normalize(uDestMoonDir);
 
-  // -------------------------------------------------------------------------
-  // Check Ray Intersection with the Glowing Triangular Portal Plane!
-  // -------------------------------------------------------------------------
   bool throughPortal = false;
   bool hitPortalFrame = false;
   float tPortal = 1e9;
@@ -649,7 +747,7 @@ void main() {
 
   if (uPortalInfo.x > 0.5 && uPortalInfo.z > 0.02) {
     float tP = intersectPortalPlane(ro, rd, uPortalPos, uPortalBasis);
-    if (tP > 0.04 && tP < 140.0) {
+    if (tP > 0.04 && tP < 160.0) {
       vec3 hp = ro + rd * tP;
       pEval = evalPortalArch(hp, uPortalPos, uPortalBasis);
       if (pEval.x < 0.0) {
@@ -697,11 +795,9 @@ void main() {
     }
 
     if (pass == 0 && throughPortal) {
-      // SEAMLESS DIMENSIONAL CROSSING! Continue ray into Destination World on the other side!
       crossedPortal = true;
       tOffset = tPortal;
       curRo = ro + rd * (tPortal + 0.015);
-      // Subtle refractive shimmer right along the glowing triangular edge
       float rimProximity = smoothstep(-0.18, 0.0, pEval.x);
       float shWave = sin(pEval.z * 14.0 - uTime * 5.0 + pEval.y * 8.0) * 0.010 * rimProximity;
       curRd = normalize(rd + vec3(shWave, shWave * 0.6, 0.0));
@@ -727,7 +823,6 @@ void main() {
     depthOut = 5000.0;
   }
 
-  // Luminous translucent inner glow membrane hugging the inside of the triangular portal!
   if (crossedPortal) {
     float rimGlow = smoothstep(-0.24, 0.0, pEval.x);
     float innerPulse = 0.72 + 0.28 * sin(pEval.z * 5.0 - uTime * 3.8 + abs(pEval.y) * 3.0);

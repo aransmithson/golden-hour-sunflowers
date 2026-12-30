@@ -229,7 +229,13 @@
           ? [293.66, 440.0, 554.37, 659.25, 880.0]   // Alien World: shimmering Lydian-crystalline glow
           : destWorld === 1
             ? [261.63, 392.0, 493.88, 587.33, 783.99] // Lavender Field: dreamy velvet Cmaj9 bloom
-            : [293.66, 369.99, 440.0, 587.33, 739.99]; // Sunflowers: warm radiant D major sunrise
+            : destWorld === 3
+              ? [246.94, 369.99, 440.0, 554.37, 739.99] // Crimson Poppies: warm resonant Bm9 sunset
+              : destWorld === 4
+                ? [329.63, 415.30, 493.88, 659.25, 830.61] // Dutch Tulips: bright pastel E major spring
+                : destWorld === 5
+                  ? [293.66, 440.0, 587.33, 739.99, 987.77] // Dandelion Meadow: airy pearlescent open 5th
+                  : [293.66, 369.99, 440.0, 587.33, 739.99]; // Sunflowers: warm radiant D major sunrise
       chord.forEach((freq, i) => {
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();

@@ -292,7 +292,13 @@ vec3 shadeBikeHit(int mat, vec3 localPos, vec3 worldPos, vec3 N, vec3 rd, vec3 s
     ? vec3(0.04, 0.22, 0.28)
     : ((uWorldId == WORLD_LAVENDER)
         ? mix(vec3(0.24, 0.12, 0.34), vec3(0.026, 0.018, 0.065), nightAmt)
-        : mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt));
+        : (uWorldId == WORLD_POPPY)
+          ? mix(vec3(0.32, 0.08, 0.05), vec3(0.024, 0.016, 0.024), nightAmt)
+          : (uWorldId == WORLD_TULIP)
+            ? mix(vec3(0.28, 0.16, 0.22), vec3(0.024, 0.022, 0.042), nightAmt)
+            : (uWorldId == WORLD_DANDELION)
+              ? mix(vec3(0.26, 0.28, 0.20), vec3(0.032, 0.040, 0.058), nightAmt)
+              : mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt));
 
   vec3 ps = rotateSteering(localPos, uBikeParams.x);
 

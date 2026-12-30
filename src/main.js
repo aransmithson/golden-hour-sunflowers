@@ -27,7 +27,18 @@
   const WORLD_SUNFLOWER = 0;
   const WORLD_LAVENDER  = 1;
   const WORLD_ALIEN     = 2;
-  const REALM_NAMES = ['Sunflower Valley', 'Lavender Field', 'Alien World'];
+  const WORLD_POPPY     = 3;
+  const WORLD_TULIP     = 4;
+  const WORLD_DANDELION = 5;
+  const REALM_NAMES = [
+    'Sunflower Valley',
+    'Lavender Field',
+    'Alien World',
+    'Crimson Poppies',
+    'Dutch Tulips',
+    'Dandelion Meadow',
+  ];
+  const REALM_SHORT = ['Sunflowers', 'Lavender', 'Alien', 'Poppies', 'Tulips', 'Dandelions'];
 
   const isMobileDevice =
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
@@ -184,34 +195,51 @@
   valScale.textContent = `${settings.renderScale.toFixed(2)}x`;
   ctrlTouch.checked = settings.touchControls;
 
-  // Occasional Glowing Triangular Dimensional Portal State
+  // Occasional Bidirectional Glowing Triangular Dimensional Portal State
+  const PORTAL_JOURNEY = [
+    WORLD_LAVENDER,
+    WORLD_POPPY,
+    WORLD_ALIEN,
+    WORLD_TULIP,
+    WORLD_DANDELION,
+    WORLD_SUNFLOWER,
+    WORLD_ALIEN,
+  ];
+
   const portal = {
     active: false,
     x: 0,
     y: 0,
-    z: 36,
+    z: 108,
     fwdX: 0,
     fwdZ: 1,
     halfBaseW: 1.68,
     triHeight: 3.25,
     destWorld: WORLD_LAVENDER,
     fade: 1.0,
-    crossed: false,
+    hasBeenCrossed: false,
+    lastCrossTime: -10,
     prevSignedDist: -999,
-    encounterCount: 0, // Portal #1 -> Lavender, #2 -> Back to Sunflowers, #3 -> Alien Ringed Planet, then alternates with occasional Alien!
+    encounterCount: 0,
+    savedEarthTime: 18.1,
   };
 
   function chooseNextDestWorld(fromWorld, count) {
-    if (fromWorld === WORLD_ALIEN) {
-      // Return smoothly to Sunflower Valley (or occasionally Lavender!)
-      return count % 2 === 0 ? WORLD_SUNFLOWER : WORLD_LAVENDER;
+    let pick = PORTAL_JOURNEY[(Math.max(0, count - 1)) % PORTAL_JOURNEY.length];
+    if (pick === fromWorld) {
+      pick = PORTAL_JOURNEY[count % PORTAL_JOURNEY.length];
     }
-    // Every 3rd portal (starting on #3) opens into the Alien Bioluminescent Ringed-Planet World!
-    if (count > 0 && count % 3 === 0) {
-      return WORLD_ALIEN;
+    if (pick === fromWorld) {
+      pick = (fromWorld + 1) % 6;
     }
-    // Otherwise toggle cleanly between Sunflower Valley <-> Provence Lavender Field!
-    return fromWorld === WORLD_SUNFLOWER ? WORLD_LAVENDER : WORLD_SUNFLOWER;
+    return pick;
+  }
+
+  function getRiderEyeXZ() {
+    return [
+      bike.x - Math.sin(bike.heading) * 0.44,
+      bike.z - Math.cos(bike.heading) * 0.44,
+    ];
   }
 
   function spawnPortalAtZ(targetZ, forcedDestWorld = null) {
@@ -233,8 +261,9 @@
     portal.fwdZ = 1.0 / len;
     portal.destWorld = dest;
     portal.fade = 1.0;
-    portal.crossed = false;
-    portal.prevSignedDist = (bike.x - px) * portal.fwdX + (bike.z - py * 0 - targetZ) * portal.fwdZ;
+    portal.hasBeenCrossed = false;
+    const [ex, ez] = getRiderEyeXZ();
+    portal.prevSignedDist = (ex - px) * portal.fwdX + (ez - targetZ) * portal.fwdZ;
   }
 
   function summonPortalAhead(forcedDestWorld = null, distMeters = 15.0) {
@@ -245,17 +274,19 @@
       portal.fwdX = -portal.fwdX;
       portal.fwdZ = -portal.fwdZ;
     }
-    portal.prevSignedDist = (bike.x - portal.x) * portal.fwdX + (bike.z - portal.z) * portal.fwdZ;
+    const [ex, ez] = getRiderEyeXZ();
+    portal.prevSignedDist = (ex - portal.x) * portal.fwdX + (ez - portal.z) * portal.fwdZ;
   }
 
-  function computeDestTimeOfDay(curTime, destWorld) {
+  function computeDestTimeOfDay(curTime, fromWorld, destWorld) {
     if (destWorld === WORLD_ALIEN) return 22.4;
-    // Lavender <-> Sunflowers always steps into the OPPOSITE time of day (+12h)!
+    if (fromWorld === WORLD_ALIEN) return portal.savedEarthTime;
+    // Crossing between Earth flower fields always flips to the OPPOSITE time of day (+12h)!
     return (curTime + 12.0) % 24.0;
   }
 
-  // First occasional portal awaits ~36m down the sunflower trail (visibly shimmering around the bend!)
-  spawnPortalAtZ(38.0, WORLD_LAVENDER);
+  // Spread-out first portal (~106m down the trail so Sunflower Valley breathes before the first crossing!)
+  spawnPortalAtZ(108.0, WORLD_LAVENDER);
 
   let splash = [0, 0, -10, 0];
   let lastSplashTime = -10;
@@ -303,10 +334,10 @@
     const clockStr = formatTimeOfDay(h);
     const period =
       settings.worldId === WORLD_ALIEN
-        ? 'Alien Twilight'
-        : settings.worldId === WORLD_LAVENDER
-          ? `${getTimePeriodLabel(h)} · Lavender`
-          : getTimePeriodLabel(h);
+        ? 'Deep Space · Alien'
+        : settings.worldId === WORLD_SUNFLOWER
+          ? getTimePeriodLabel(h)
+          : `${getTimePeriodLabel(h)} · ${REALM_SHORT[settings.worldId]}`;
 
     timeClockEl.textContent = settings.worldId === WORLD_ALIEN ? 'Alien' : clockStr;
     timePeriodEl.textContent = period;
@@ -340,7 +371,7 @@
   }
 
   function setWorld(worldId) {
-    settings.worldId = Math.max(0, Math.min(2, worldId | 0));
+    settings.worldId = Math.max(0, Math.min(5, worldId | 0));
     updateRealmUI();
     updateTimeUI();
     if (renderer) renderer.invalidateHistory();
@@ -437,7 +468,7 @@
     rider.lookYaw = 0.0;
     rider.lookPitch = -0.10;
     portal.encounterCount = 0;
-    spawnPortalAtZ(38.0, settings.worldId === WORLD_SUNFLOWER ? WORLD_LAVENDER : WORLD_SUNFLOWER);
+    spawnPortalAtZ(108.0, settings.worldId === WORLD_SUNFLOWER ? WORLD_LAVENDER : WORLD_SUNFLOWER);
     if (renderer) renderer.invalidateHistory();
   }
 
@@ -677,6 +708,8 @@
         const presets = [5.8, 12.5, 18.1, 19.15, 22.5];
         const next = presets.find((h) => h > settings.timeOfDay + 0.4) ?? presets[0];
         setTimeOfDay(next);
+      } else if (code === 'KeyN' && !wasDown) {
+        summonPortalAhead(null, 15.0);
       }
     }
 
@@ -828,55 +861,64 @@
   function updatePortalLifecycle(dt) {
     if (!portal.active) return;
 
-    // Track crossing at the exact rider eye position (0.44m behind bike origin) for 100% seamless zero-flash transition!
-    const eyeX = bike.x - Math.sin(bike.heading) * 0.44;
-    const eyeZ = bike.z - Math.cos(bike.heading) * 0.44;
+    // Track exact eye position so BOTH front-entry and back-entry transitions are 100% seamless!
+    const [eyeX, eyeZ] = getRiderEyeXZ();
     const dx = eyeX - portal.x;
     const dz = eyeZ - portal.z;
     const signedDist = dx * portal.fwdX + dz * portal.fwdZ;
     const rgtX = portal.fwdZ;
     const rgtZ = -portal.fwdX;
     const lateralDist = Math.abs(dx * rgtX + dz * rgtZ);
+    const totalDist = Math.hypot(dx, dz);
 
-    // Detect exact seamless crossing through the glowing triangular portal plane!
-    if (!portal.crossed && portal.prevSignedDist < 0.0 && signedDist >= 0.0 && lateralDist < portal.halfBaseW + 0.35) {
-      portal.crossed = true;
+    // TRUE BIDIRECTIONAL CROSSING: works seamlessly entering from the FRONT or the BACK!
+    const crossedFromFront = portal.prevSignedDist < 0.0 && signedDist >= 0.0;
+    const crossedFromBack  = portal.prevSignedDist > 0.0 && signedDist <= 0.0;
+    if (
+      (crossedFromFront || crossedFromBack) &&
+      lateralDist < portal.halfBaseW + 0.45 &&
+      elapsed - portal.lastCrossTime > 0.35
+    ) {
       const prevWorld = settings.worldId;
       const destWorld = portal.destWorld;
 
+      if (prevWorld !== WORLD_ALIEN && destWorld === WORLD_ALIEN) {
+        portal.savedEarthTime = settings.timeOfDay;
+      }
+
       settings.worldId = destWorld;
-      settings.timeOfDay = computeDestTimeOfDay(settings.timeOfDay, destWorld);
+      settings.timeOfDay = computeDestTimeOfDay(settings.timeOfDay, prevWorld, destWorld);
+      portal.destWorld = prevWorld; // Looking back through EITHER side always shows the previous realm!
+      portal.hasBeenCrossed = true;
+      portal.lastCrossTime = elapsed;
+      portal.fade = 1.0;
+
       updateRealmUI();
       updateTimeUI();
-
-      // Flip the portal's destination behind us so glancing back briefly shows the realm we just left!
-      portal.destWorld = prevWorld;
       audio.playPortalWhoosh(destWorld);
       if (renderer) renderer.invalidateHistory();
     }
 
     portal.prevSignedDist = signedDist;
 
-    // Fade out behind us once crossed, then schedule the next occasional portal 64..84m down the trail!
-    if (portal.crossed) {
-      if (signedDist > 5.0) {
-        portal.fade = Math.max(0.0, portal.fade - dt * 1.2);
-      }
-      if (signedDist > 16.0 || portal.fade <= 0.01) {
-        const spacing = 64.0 + (portal.encounterCount % 3) * 9.0;
+    // Keep portal active behind you so you can reverse or U-turn back through the back;
+    // once you've ridden > 28m onward into the new realm, smoothly dissolve and place the next distant portal (185..235m ahead!)
+    if (portal.hasBeenCrossed && totalDist > 26.0) {
+      portal.fade = Math.max(0.0, portal.fade - dt * 1.1);
+      if (portal.fade <= 0.01 || totalDist > 40.0) {
+        const spacing = 185.0 + (portal.encounterCount % 3) * 25.0;
         const dirZ = Math.cos(bike.heading) >= -0.25 ? 1 : -1;
         spawnPortalAtZ(bike.z + dirZ * spacing, null);
         if (dirZ < 0) {
           portal.fwdX = -portal.fwdX;
           portal.fwdZ = -portal.fwdZ;
         }
-        const nEyeX = bike.x - Math.sin(bike.heading) * 0.44;
-        const nEyeZ = bike.z - Math.cos(bike.heading) * 0.44;
-        portal.prevSignedDist = (nEyeX - portal.x) * portal.fwdX + (nEyeZ - portal.z) * portal.fwdZ;
+        const [nx, nz] = getRiderEyeXZ();
+        portal.prevSignedDist = (nx - portal.x) * portal.fwdX + (nz - portal.z) * portal.fwdZ;
       }
-    } else if (Math.hypot(dx, dz) > 135.0 && signedDist > 20.0) {
+    } else if (!portal.hasBeenCrossed && totalDist > 240.0) {
       const dirZ = Math.cos(bike.heading) >= -0.25 ? 1 : -1;
-      spawnPortalAtZ(bike.z + dirZ * 56.0, null);
+      spawnPortalAtZ(bike.z + dirZ * 175.0, null);
     }
   }
 
@@ -1088,8 +1130,8 @@
         bikeBasis.fwd[2] * cs + bikeBasis.right[2] * ss - bikeBasis.up[2] * 0.14,
       ]);
 
-      // Destination world celestial vectors (exact opposite time of day for Lavender <-> Sunflowers!)
-      const destTime = computeDestTimeOfDay(settings.timeOfDay, portal.destWorld);
+      // Destination world celestial vectors (exact opposite time of day for Earth <-> Earth!)
+      const destTime = computeDestTimeOfDay(settings.timeOfDay, settings.worldId, portal.destWorld);
       const destCel = computeCelestialState(destTime, settings.azimuthOffset);
 
       // Balanced portrait FOV on iPhone: frames handlebars & valley cleanly WITHOUT zenith sky fold!

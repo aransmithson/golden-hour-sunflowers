@@ -1,11 +1,14 @@
 /**
- * Shared GLSL ES 3.00 Math, Seamless 360-Degree 24-Hour Sky, Alien Ringed-Planet Sky & Portal Math:
- * - ZERO atan/polar seams: 100% 3D unit-sphere seamless starfield & sky wrapping across every angle (fixes iPhone portrait sky!)
- * - 3 Distinct Procedural Worlds:
+ * Shared GLSL ES 3.00 Math, Seamless 360-Degree 24-Hour Sky, Deep-Space Ringed Planet Sky & Triangular Portal Math:
+ * - ZERO atan/polar seams: 100% 3D unit-sphere seamless starfield & sky wrapping across every angle
+ * - 6 Distinct Procedural Realms:
  *     0 = Golden Hour Sunflower Valley
- *     1 = Provence Lavender Field (opposite time of day!)
- *     2 = Alien Bioluminescent World beneath a HUGE 3D raytraced Ringed Gas Giant Planet & Nebula!
- * - Shared true see-through Portal Archway math for SceneWorld & VolumetricPass
+ *     1 = Provence Lavender Field
+ *     2 = Alien Bioluminescent World (deep-space nebula, dark dust lanes, spiral galaxy, 2 moons & HUGE ringed gas giant!)
+ *     3 = Crimson Poppy Meadow
+ *     4 = Dutch Striped Tulip Fields
+ *     5 = Dandelion Wish Meadow
+ * - Exact IQ Isosceles Glowing Triangular Portal math shared across SceneWorld & VolumetricPass
  */
 (function (global) {
   'use strict';
@@ -24,6 +27,9 @@ const float CELL_Z = 0.74;
 const int WORLD_SUNFLOWER = 0;
 const int WORLD_LAVENDER  = 1;
 const int WORLD_ALIEN     = 2;
+const int WORLD_POPPY     = 3;
+const int WORLD_TULIP     = 4;
+const int WORLD_DANDELION = 5;
 
 const int MAT_SKY          = 0;
 const int MAT_SOIL         = 1;
@@ -41,6 +47,12 @@ const int MAT_ALIEN_STEM   = 22;
 const int MAT_ALIEN_PETAL  = 23;
 const int MAT_ALIEN_CORE   = 24;
 const int MAT_PORTAL_FRAME = 25;
+const int MAT_POPPY_PETAL  = 26;
+const int MAT_POPPY_CENTER = 27;
+const int MAT_TULIP_LEAF   = 28;
+const int MAT_TULIP_PETAL  = 29;
+const int MAT_DAND_PUFF    = 30;
+const int MAT_DAND_GOLD    = 31;
 
 // ---------------------------------------------------------------------------
 // Deterministic Hashes & Interleaved Gradient Noise
@@ -80,7 +92,7 @@ float rowShiftForZ(int iz) {
 }
 
 // ---------------------------------------------------------------------------
-// Smooth Value Noise & Rotated fBm
+// Smooth Value Noise & Rotated fBm (2D & 3D for Seamless Space Nebulae!)
 // ---------------------------------------------------------------------------
 float vnoise2(vec2 p) {
   vec2 i = floor(p);
@@ -91,6 +103,36 @@ float vnoise2(vec2 p) {
   float c = hash21(i + vec2(0.0, 1.0));
   float d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float vnoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float n000 = hash33(i + vec3(0.0, 0.0, 0.0)).x;
+  float n100 = hash33(i + vec3(1.0, 0.0, 0.0)).x;
+  float n010 = hash33(i + vec3(0.0, 1.0, 0.0)).x;
+  float n110 = hash33(i + vec3(1.0, 1.0, 0.0)).x;
+  float n001 = hash33(i + vec3(0.0, 0.0, 1.0)).x;
+  float n101 = hash33(i + vec3(1.0, 0.0, 1.0)).x;
+  float n011 = hash33(i + vec3(0.0, 1.0, 1.0)).x;
+  float n111 = hash33(i + vec3(1.0, 1.0, 1.0)).x;
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
+  return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+}
+
+float fbm3Space(vec3 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise3(p);
+    p = p * 2.06 + vec3(13.7, -9.2, 21.4);
+    a *= 0.5;
+  }
+  return v;
 }
 
 const mat2 FBM_ROT = mat2(0.80, -0.60, 0.60, 0.80);
@@ -162,22 +204,20 @@ vec2 puddleField(vec2 p) {
 }
 
 // ---------------------------------------------------------------------------
-// Glowing Triangular Dimensional Portal Helpers (Shared Across SceneWorld & Volumetric)
+// Glowing Triangular Dimensional Portal Helpers (All 6 Realms!)
 // portalPos = ground center (x, y, z); portalBasis = (fwdX, fwdZ, halfBaseW, triHeight)
-// Returns vec4(dTriMeters, lx, ly, edgeU) where dTriMeters < 0 is OPEN see-through triangle!
 // ---------------------------------------------------------------------------
 vec4 evalPortalArch(vec3 p, vec3 portalPos, vec4 portalBasis) {
   vec2 fwd = normalize(portalBasis.xy + vec2(1e-6, 0.0));
   vec2 rgt = vec2(fwd.y, -fwd.x);
-  float W = max(portalBasis.z, 0.6); // Half base width in meters (~1.65m -> 3.3m wide base)
-  float H = max(portalBasis.w, 1.0); // Apex height above trail (~3.25m tall)
+  float W = max(portalBasis.z, 0.6);
+  float H = max(portalBasis.w, 1.0);
 
   vec2 relXZ = p.xz - portalPos.xz;
   float lx = dot(relXZ, rgt);
   float yBase = portalPos.y + 0.04;
   float ly = p.y - yBase;
 
-  // Exact IQ signed distance to upright isosceles triangle (meters; negative inside, positive outside!)
   vec2 q = vec2(W, H);
   vec2 tp = vec2(abs(lx), H - ly);
   vec2 a = tp - q * clamp(dot(tp, q) / dot(q, q), 0.0, 1.0);
@@ -189,64 +229,95 @@ vec4 evalPortalArch(vec3 p, vec3 portalPos, vec4 portalBasis) {
   );
   float dTri = -sqrt(d.x) * sign(d.y);
 
-  // Smooth corner rounding (0.04m) keeps the triangle crisp & iconic with silky specular highlights
   float edgeParam = clamp(ly / H, 0.0, 1.0);
   return vec4(dTri - 0.035, lx, ly, edgeParam);
 }
 
-// Portal glow color theme by destination world (HDR linear radiance!)
 vec3 getPortalGlowColor(float destWorld) {
-  if (destWorld > 1.5) return vec3(0.16, 1.35, 1.55); // Alien World: electric cyan-turquoise & orchid energy
-  if (destWorld > 0.5) return vec3(0.92, 0.42, 1.45); // Lavender Field: luminous amethyst-violet & rose starlight
+  if (destWorld > 4.5) return vec3(1.15, 1.38, 1.25); // Dandelion Meadow: pearlescent silver-white & soft sage glow
+  if (destWorld > 3.5) return vec3(1.52, 0.44, 0.86); // Dutch Tulips: luminous rose-pink & coral radiance
+  if (destWorld > 2.5) return vec3(1.65, 0.24, 0.18); // Crimson Poppies: blazing ruby-scarlet glow
+  if (destWorld > 1.5) return vec3(0.14, 1.38, 1.62); // Alien World: electric cyan-turquoise cosmic plasma
+  if (destWorld > 0.5) return vec3(0.92, 0.42, 1.48); // Lavender Field: amethyst-violet starlight
   return vec3(1.55, 0.96, 0.24);                      // Sunflower Valley: molten golden-amber sunfire
 }
 
 vec3 getPortalAccentColor(float destWorld) {
-  if (destWorld > 1.5) return vec3(1.25, 0.22, 1.45); // Alien secondary: neon orchid-magenta
-  if (destWorld > 0.5) return vec3(1.45, 0.84, 0.45); // Lavender secondary: warm golden-peach shimmer
-  return vec3(1.45, 1.20, 0.65);                      // Sunflower secondary: bright champagne sunlight
+  if (destWorld > 4.5) return vec3(1.48, 1.38, 0.82); // Dandelion secondary: warm champagne sunbeam
+  if (destWorld > 3.5) return vec3(1.55, 0.94, 0.42); // Tulips secondary: apricot-gold
+  if (destWorld > 2.5) return vec3(1.55, 0.72, 0.22); // Poppies secondary: sunset ember
+  if (destWorld > 1.5) return vec3(1.32, 0.22, 1.52); // Alien secondary: neon orchid-magenta
+  if (destWorld > 0.5) return vec3(1.45, 0.84, 0.45); // Lavender secondary: warm peach-gold
+  return vec3(1.45, 1.20, 0.65);                      // Sunflower secondary: bright sunlight
 }
 
-// Intersects ray with portal plane; returns tP (-1 if behind or parallel)
 float intersectPortalPlane(vec3 ro, vec3 rd, vec3 portalPos, vec4 portalBasis) {
   vec3 fwd3 = normalize(vec3(portalBasis.x, 0.0, portalBasis.y));
   float denom = dot(rd, fwd3);
   if (abs(denom) < 1e-4) return -1.0;
-  float tP = dot(portalPos - ro, fwd3) / denom;
-  return tP;
+  return dot(portalPos - ro, fwd3) / denom;
 }
 
 // ---------------------------------------------------------------------------
-// 100% Seamless 3D Unit-Sphere Starfield (ZERO atan seams or zenith pinching!)
+// 3-Layer 100% Seamless 3D Deep-Space Starfield (with Jewel Hero Stars!)
 // ---------------------------------------------------------------------------
-vec3 renderSeamlessStars(vec3 rd, float time, float boost) {
+vec3 renderSeamlessStars(vec3 rd, float time, float boost, bool deepSpace) {
   if (rd.y < -0.02) return vec3(0.0);
   vec3 stars = vec3(0.0);
-  float horizMask = smoothstep(0.005, 0.20, rd.y);
+  float horizMask = smoothstep(0.004, 0.18, rd.y);
 
-  // Two isotropic 3D spherical-lattice layers -> completely seam-free across all 360x180 deg!
+  // Layer 0: Crisp bright stars + Layer 1: Fine starfield dust
   for (int sl = 0; sl < 2; sl++) {
-    float scale = (sl == 0) ? 72.0 : 148.0;
+    float scale = (sl == 0) ? (deepSpace ? 82.0 : 72.0) : (deepSpace ? 190.0 : 148.0);
     vec3 p = rd * scale;
     vec3 cid = floor(p);
     vec3 f = fract(p) - 0.5;
     vec3 h = hash33(cid + float(sl) * 97.31);
-    float thresh = (sl == 0) ? 0.935 : 0.958;
+    float thresh = (sl == 0) ? (deepSpace ? 0.905 : 0.935) : (deepSpace ? 0.875 : 0.958);
     if (h.x > thresh) {
-      vec3 off = (h - 0.5) * 0.55;
+      vec3 off = (h - 0.5) * 0.58;
       float d = length(f - off);
-      float sz = (sl == 0) ? 0.22 : 0.17;
-      float core = smoothstep(sz, 0.02, d);
-      float tw = 0.64 + 0.36 * sin(time * (2.0 + h.z * 4.5) + h.y * 140.0);
-      vec3 tint = mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.88, 0.72), h.y);
-      stars += tint * core * tw * (sl == 0 ? 1.65 : 0.95);
+      float sz = (sl == 0) ? 0.21 : 0.18;
+      float core = smoothstep(sz, 0.015, d);
+      float tw = 0.68 + 0.32 * sin(time * (1.8 + h.z * 4.2) + h.y * 140.0);
+      // Astronomical O/B/A/G/K/M blackbody star tints
+      vec3 sHot  = vec3(0.66, 0.84, 1.05);
+      vec3 sWarm = vec3(1.05, 0.86, 0.64);
+      vec3 sRuby = vec3(1.05, 0.62, 0.52);
+      vec3 tint = mix(sHot, sWarm, h.y);
+      tint = mix(tint, sRuby, smoothstep(0.84, 1.0, h.z) * 0.6);
+      float mag = pow(fract(h.x * 19.7), 2.2);
+      stars += tint * core * tw * mix(0.45, 2.2, mag) * (sl == 0 ? 1.55 : 0.78);
     }
   }
+
+  // Layer 2 (Deep Space): Rare bright jewel guide stars with delicate 4-point optical diffraction spikes!
+  if (deepSpace) {
+    vec3 p = rd * 36.0;
+    vec3 cid = floor(p);
+    vec3 f = fract(p) - 0.5;
+    vec3 h = hash33(cid + vec3(311.7, -149.2, 83.4));
+    if (h.x > 0.968) {
+      vec3 dvec = f - (h - 0.5) * 0.45;
+      float d = length(dvec);
+      // Project onto local sky tangent plane for razor-thin cross diffraction spikes
+      vec3 sR = normalize(cross(vec3(0.0, 1.0, 0.0), rd + vec3(1e-4, 0.0, 0.0)));
+      vec3 sU = cross(rd, sR);
+      vec2 sp = vec2(dot(dvec, sR), dot(dvec, sU));
+      float halo = exp(-d * 11.0) * 1.4 + exp(-d * 34.0) * 3.8;
+      float spike1 = exp(-abs(sp.y) * 58.0) * exp(-abs(sp.x) * 7.5);
+      float spike2 = exp(-abs(sp.x) * 58.0) * exp(-abs(sp.y) * 7.5);
+      float tw = 0.78 + 0.22 * sin(time * (1.4 + h.z * 2.5) + h.y * 90.0);
+      vec3 tint = mix(vec3(0.72, 0.90, 1.15), vec3(1.15, 0.90, 0.68), h.y);
+      stars += tint * (halo + (spike1 + spike2) * 1.25) * tw;
+    }
+  }
+
   return stars * horizMask * boost;
 }
 
 // ---------------------------------------------------------------------------
-// 24-Hour Solar & Lunar Radiance Palette (Earth Worlds 0 & 1 + Alien World 2)
+// 24-Hour Solar & Lunar Radiance Palette (Earth Worlds 0, 1, 3, 4, 5)
 // ---------------------------------------------------------------------------
 float getNightFactor(vec3 sunDir) {
   return smoothstep(0.06, -0.10, sunDir.y);
@@ -304,55 +375,113 @@ vec3 getSkyHorizonColor(vec3 sunDir, float cosSun) {
 }
 
 // ---------------------------------------------------------------------------
-// Alien World Sky: Nebula, Aurora, Seamless Stars & HUGE 3D Raytraced Ringed Planet!
+// UPGRADED Deep-Space Alien Sky:
+// - Velvety obsidian cosmic depth, 3D domain-warped Galactic Core + dark dust lanes
+// - Ionized teal/rose/violet emission nebulae, distant tilted spiral galaxy & meteors
+// - 3-layer seamless starfield with bright 4-spike optical guide stars
+// - MONUMENTAL 3D Ringed Gas Giant with storm vortex, Cassini & Encke gaps, twilight limb + 2 Moons!
 // ---------------------------------------------------------------------------
 vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
   float y = max(rd.y, 0.0);
 
-  // Rich cosmic indigo-teal-violet sky gradient
-  vec3 zenith  = vec3(0.008, 0.014, 0.048);
-  vec3 midSky  = vec3(0.022, 0.056, 0.115);
-  vec3 horizon = vec3(0.048, 0.145, 0.185);
-  vec3 sky = mix(zenith, midSky, pow(1.0 - y, 1.8));
-  sky = mix(sky, horizon, pow(1.0 - y, 5.2));
+  // Deep velvety cosmic zenith -> rich luminous abyssal teal atmospheric horizon scatter
+  vec3 zenith  = vec3(0.003, 0.005, 0.018);
+  vec3 midSky  = vec3(0.010, 0.024, 0.058);
+  vec3 horizon = vec3(0.036, 0.128, 0.175);
+  vec3 sky = mix(zenith, midSky, pow(1.0 - y, 1.9));
+  sky = mix(sky, horizon, pow(1.0 - y, 5.5));
 
-  // Seamless 3D directional nebula & iridescent emerald-magenta cosmic clouds
-  vec2 nebP = vec2(rd.x * 2.4 + rd.z * 1.1, rd.y * 3.1 - rd.z * 1.6);
-  float n1 = fbm2(nebP * 1.45 + vec2(time * 0.006, -time * 0.003));
-  float n2 = fbm2(nebP * 2.85 - vec2(time * 0.004, 2.7));
-  float nebBand = exp(-pow(rd.y * 1.45 - 0.38 - 0.25 * rd.x, 2.0) * 5.2) * smoothstep(0.0, 0.22, rd.y);
-  vec3 nebTeal = vec3(0.04, 0.36, 0.44) * smoothstep(0.38, 0.80, n1);
-  vec3 nebMag  = vec3(0.34, 0.06, 0.44) * smoothstep(0.42, 0.84, n2);
-  sky += (nebTeal + nebMag) * nebBand * 0.72;
+  // 1. 3D Domain-Warped Galactic Band + Dark Dust Absorption Lanes (100% seamless 360 deg!)
+  vec3 galAxis = normalize(vec3(-0.56, 0.54, 0.62));
+  float galLat = dot(rd, galAxis);
+  float galMask = exp(-galLat * galLat * 10.5) * smoothstep(-0.02, 0.18, rd.y);
+  float galCoreDir = max(dot(rd, normalize(vec3(-0.48, 0.36, -0.80))), 0.0);
 
-  // Shimmering high-altitude alien aurora veil
-  float aurWave = sin(rd.x * 9.0 + rd.z * 4.0 + time * 0.28 + n1 * 4.0) * 0.5 + 0.5;
-  float aurBand = exp(-pow((rd.y - 0.26 - 0.08 * sin(rd.x * 3.5 + time * 0.15)), 2.0) * 32.0);
-  sky += mix(vec3(0.04, 0.52, 0.45), vec3(0.42, 0.12, 0.58), aurWave) * aurBand * n2 * 0.32;
+  vec3 sp3 = rd * 2.8 + vec3(time * 0.002, 0.0, -time * 0.0015);
+  vec3 warp3 = vec3(
+    fbm3Space(sp3 + vec3(2.1, 4.7, -1.3)),
+    fbm3Space(sp3 + vec3(-3.4, 1.8, 5.2)),
+    fbm3Space(sp3 + vec3(4.2, -2.9, 3.1))
+  );
+  float nebMain = fbm3Space(sp3 * 1.35 + (warp3 - 0.5) * 1.65);
+  float nebFine = fbm3Space(sp3 * 2.95 - (warp3 - 0.5) * 0.95);
+  // Dark cosmic dust lanes carve dramatic 3D astrophotography depth into the galactic core!
+  float dustLane = smoothstep(0.46, 0.72, fbm3Space(sp3 * 2.25 + vec3(7.4, -3.1, 2.2) + warp3 * 0.85));
+  float dustTrans = mix(1.0, 0.16, dustLane * smoothstep(0.15, 0.75, galMask));
 
-  // Crisp seamless 3D starfield
-  sky += renderSeamlessStars(rd, time, 1.35);
+  // Multi-hued deep-space emission nebula: golden-peach core, rose H-alpha, cyan O-III, deep indigo
+  vec3 coreGold  = vec3(0.58, 0.36, 0.24) * (0.28 + 0.95 * pow(galCoreDir, 3.0)) * smoothstep(0.32, 0.82, nebMain);
+  vec3 nebCyan   = vec3(0.04, 0.44, 0.56) * smoothstep(0.38, 0.80, nebMain);
+  vec3 nebRose   = vec3(0.52, 0.10, 0.48) * smoothstep(0.44, 0.84, nebFine);
+  vec3 nebIndigo = vec3(0.08, 0.12, 0.42) * smoothstep(0.28, 0.74, nebMain);
 
-  // --- HUGE 3D RAYTRACED RINGED GAS GIANT PLANET DOMINATING THE ALIEN SKY! ---
-  // Positioned majestically ahead above the glowing alien trail & framed cleanly inside alien portals!
-  vec3 pCenter = normalize(vec3(0.16, 0.27, 0.949)) * 3.85;
-  float pRadius = 1.02; // Huge ~31 deg angular diameter with sweeping ~70 deg rings!
-  vec3 pLight = normalize(vec3(-0.74, 0.48, -0.47)); // Dramatic sunlit crescent/gibbous phase!
+  vec3 galacticGlow = (coreGold * 0.55 + nebCyan * 0.72 + nebRose * 0.62 + nebIndigo * 0.50) * galMask;
+  // Secondary fainter cosmic nebula wisps across the whole sky dome
+  vec3 wideWisps = (nebCyan * 0.22 + nebRose * 0.18) * smoothstep(0.02, 0.32, rd.y) * smoothstep(0.46, 0.84, nebFine);
+  sky += (galacticGlow + wideWisps) * dustTrans;
 
-  // Soft celestial glow behind the giant planet
+  // Shimmering translucent emerald-violet alien atmospheric aurora curtains near horizon
+  float aurWave = sin(rd.x * 8.5 + rd.z * 4.5 + time * 0.26 + nebMain * 4.2) * 0.5 + 0.5;
+  float aurBand = exp(-pow((rd.y - 0.22 - 0.07 * sin(rd.x * 3.8 + time * 0.14)), 2.0) * 34.0);
+  sky += mix(vec3(0.03, 0.56, 0.48), vec3(0.46, 0.12, 0.64), aurWave) * aurBand * nebFine * 0.26;
+
+  // 2. Crisp 3-Layer Seamless Deep-Space Starfield (attenuated realistically behind dark dust lanes!)
+  sky += renderSeamlessStars(rd, time, mix(0.45, 1.55, dustTrans) * (1.0 + 0.55 * galMask), true);
+
+  // 3. Distant Tilted Spiral Galaxy glowing softly in the upper-left deep-space sky!
+  if (includeDiscs) {
+    vec3 gxDir = normalize(vec3(-0.56, 0.46, 0.688));
+    float cosGx = dot(rd, gxDir);
+    if (cosGx > 0.982) {
+      vec3 gR = normalize(cross(vec3(0.0, 1.0, 0.0), gxDir));
+      vec3 gU = cross(gxDir, gR);
+      vec2 guv = vec2(dot(rd - gxDir, gR), dot(rd - gxDir, gU)) * 16.5;
+      // Tilt & compress into an elliptical 3D galactic disc
+      vec2 gRot = mat2(0.84, -0.54, 0.54, 0.84) * guv;
+      gRot.y *= 2.45;
+      float gr = length(gRot);
+      float ga = atan(gRot.y, gRot.x);
+      float arms = 0.5 + 0.5 * cos(ga * 2.0 - gr * 5.2);
+      float discGlow = exp(-gr * 2.1) * (0.45 + 0.55 * arms * smoothstep(0.05, 0.55, gr));
+      float bulge = exp(-gr * 6.8) * 1.65;
+      vec3 gxCol = mix(vec3(0.46, 0.68, 1.0), vec3(1.15, 0.92, 0.72), exp(-gr * 3.8));
+      sky += gxCol * (discGlow * 0.42 + bulge) * smoothstep(0.982, 0.992, cosGx);
+    }
+
+    // Subtle occasional shooting star / meteor gliding softly across the alien heavens!
+    float metSlot = floor(time / 11.0);
+    float metPhase = fract(time / 11.0);
+    if (metPhase < 0.085) {
+      float mp = metPhase / 0.085;
+      vec3 mh = hash33(vec3(metSlot * 13.7, 4.1, 9.3));
+      vec3 mStart = normalize(vec3(mix(-0.7, 0.7, mh.x), mix(0.32, 0.68, mh.y), mix(0.4, 0.95, mh.z)));
+      vec3 mDir = normalize(cross(mStart, vec3(0.15, 0.95, -0.25)));
+      vec3 mHead = normalize(mStart + mDir * (mp * 0.28));
+      vec3 mTail = normalize(mStart + mDir * max(0.0, mp * 0.28 - 0.055));
+      vec3 ab = mHead - mTail;
+      float tProj = clamp(dot(rd - mTail, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+      float dMet = length(rd - (mTail + ab * tProj));
+      float streak = exp(-dMet * 850.0) * pow(tProj, 1.8) * sin(mp * PI);
+      sky += vec3(0.82, 0.98, 1.15) * streak * 2.8;
+    }
+  }
+
+  // 4. MONUMENTAL 3D RAYTRACED RINGED GAS GIANT PLANET DOMINATING THE ALIEN SKY!
+  vec3 pCenter = normalize(vec3(0.15, 0.28, 0.948)) * 3.72;
+  float pRadius = 1.04;
+  vec3 pLight = normalize(vec3(-0.76, 0.46, -0.46));
+
   vec3 pDir = normalize(pCenter);
   float cosP = max(dot(rd, pDir), 0.0);
-  sky += vec3(0.08, 0.26, 0.40) * pow(cosP, 6.0) * 0.28;
+  sky += vec3(0.06, 0.24, 0.42) * pow(cosP, 5.5) * 0.30;
 
   if (includeDiscs) {
-    // Planet tilted ring basis (dramatic diagonal ring sweep across the sky!)
     vec3 ringN = normalize(vec3(-0.24, 0.86, -0.45));
     vec3 ringU = normalize(cross(vec3(0.0, 0.0, 1.0), ringN));
     vec3 ringV = cross(ringN, ringU);
-    float rInner = pRadius * 1.30;
-    float rOuter = pRadius * 2.48;
+    float rInner = pRadius * 1.28;
+    float rOuter = pRadius * 2.58;
 
-    // 1. Ray-Sphere intersection with the Giant Planet
     vec3 oc = -pCenter;
     float b = dot(oc, rd);
     float c = dot(oc, oc) - pRadius * pRadius;
@@ -360,7 +489,6 @@ vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
     float tPlanet = (disc > 0.0) ? (-b - sqrt(disc)) : 1e9;
     bool hitPlanet = (disc > 0.0 && tPlanet > 0.0);
 
-    // 2. Ray-Plane intersection with the Tilted Concentric Ring System
     float denomR = dot(rd, ringN);
     float tRing = (abs(denomR) > 1e-5) ? (dot(pCenter, ringN) / denomR) : -1.0;
     bool hitRing = false;
@@ -373,57 +501,68 @@ vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
       if (rDist > rInner && rDist < rOuter) {
         hitRing = true;
         float rNorm = (rDist - rInner) / (rOuter - rInner);
-        // Fine concentric icy ringlet structure + iconic Cassini dark division!
-        float ringlet1 = sin(rNorm * 95.0) * 0.5 + 0.5;
-        float ringlet2 = sin(rNorm * 230.0 + 1.4) * 0.5 + 0.5;
-        float gap = smoothstep(0.575, 0.595, rNorm) * (1.0 - smoothstep(0.640, 0.662, rNorm));
-        float innerFade = smoothstep(0.0, 0.09, rNorm);
-        float outerFade = 1.0 - smoothstep(0.88, 1.0, rNorm);
-        float density = innerFade * outerFade * (1.0 - gap * 0.90) * (0.42 + 0.38 * ringlet1 + 0.20 * ringlet2);
-        // Inner C-ring is sheerer, B-ring is luminous & dense
-        density *= mix(0.45, 1.0, smoothstep(0.08, 0.26, rNorm));
+        // Multi-harmonic concentric icy ringlets + iconic Cassini Division + crisp outer Encke Gap!
+        float r1 = sin(rNorm * 88.0) * 0.5 + 0.5;
+        float r2 = sin(rNorm * 240.0 + 1.4) * 0.5 + 0.5;
+        float r3 = sin(rNorm * 510.0 - 0.7) * 0.5 + 0.5;
+        float cassini = smoothstep(0.565, 0.585, rNorm) * (1.0 - smoothstep(0.638, 0.658, rNorm));
+        float encke   = smoothstep(0.835, 0.844, rNorm) * (1.0 - smoothstep(0.858, 0.868, rNorm));
+        float innerFade = smoothstep(0.0, 0.08, rNorm);
+        float outerFade = 1.0 - smoothstep(0.90, 1.0, rNorm);
+        float density = innerFade * outerFade * (1.0 - cassini * 0.92) * (1.0 - encke * 0.82)
+                      * (0.38 + 0.34 * r1 + 0.18 * r2 + 0.10 * r3);
+        // Sheer C-ring -> dense luminous icy B-ring -> delicate outer A-ring
+        density *= mix(0.36, 1.0, smoothstep(0.06, 0.24, rNorm));
 
-        // Real planet shadow cast onto the back half of the rings!
+        // Real curved planet shadow across the back arc of the rings!
         float projL = dot(rp, pLight);
         float perpL = length(rp - pLight * projL);
-        float pShad = (projL < 0.0) ? smoothstep(pRadius * 0.94, pRadius * 1.06, perpL) : 1.0;
+        float pShad = (projL < 0.0) ? smoothstep(pRadius * 0.94, pRadius * 1.05, perpL) : 1.0;
 
-        vec3 rPalette = mix(vec3(0.52, 0.72, 0.88), vec3(0.95, 0.78, 0.66), ringlet1 * 0.55 + rNorm * 0.45);
-        rPalette = mix(rPalette, vec3(0.70, 0.52, 0.88), 0.24 * (1.0 - rNorm));
-        ringCol = rPalette * (0.06 + 1.45 * pShad);
-        ringAlpha = clamp(density * 0.88, 0.0, 0.94);
+        vec3 rIce   = vec3(0.56, 0.78, 0.96);
+        vec3 rGold  = vec3(0.98, 0.82, 0.66);
+        vec3 rLilac = vec3(0.74, 0.54, 0.92);
+        vec3 rPalette = mix(rIce, rGold, r1 * 0.55 + rNorm * 0.45);
+        rPalette = mix(rPalette, rLilac, 0.24 * (1.0 - rNorm) + 0.12 * r2);
+        ringCol = rPalette * (0.04 + 1.55 * pShad);
+        ringAlpha = clamp(density * 0.90, 0.0, 0.96);
       }
     }
 
-    // Back half of rings renders BEHIND the planet
-    if (hitRing && (!hitPlanet || tRing > tPlanet)) {
-      if (!hitPlanet) {
-        float horizClip = smoothstep(-0.01, 0.06, rd.y);
-        sky = mix(sky, ringCol, ringAlpha * horizClip);
-      }
+    // Back half of rings behind the planet
+    if (hitRing && !hitPlanet) {
+      float horizClip = smoothstep(-0.01, 0.06, rd.y);
+      sky = mix(sky, ringCol, ringAlpha * horizClip);
     }
 
-    // Render the Giant Banded Gas Planet itself!
+    // Render the Giant Banded Gas Planet + Swirling Storm Vortex + Atmospheric Limb!
     if (hitPlanet) {
       vec3 hp = rd * tPlanet;
       vec3 N = normalize(hp - pCenter);
 
-      // Planet latitude relative to tilted ring axis (100% seam-free 3D coordinates!)
       float lat = dot(N, ringN);
       float nu = dot(N, ringU);
       float nv = dot(N, ringV);
 
-      // Swirling turbulent gas giant storm bands (zero longitude seam!)
-      float swirl = fbm2(vec2(nu * 3.1 + nv * 2.2 + lat * 1.4, lat * 6.5 - nv * 1.8) + vec2(time * 0.008, 0.0));
-      float bandCoord = lat * 9.5 + (swirl - 0.5) * 1.35;
+      // Multi-octave turbulent gas giant cloud bands (100% seam-free 3D coordinates!)
+      float swirl1 = fbm2(vec2(nu * 3.1 + nv * 2.2 + lat * 1.4, lat * 6.5 - nv * 1.8) + vec2(time * 0.006, 0.0));
+      float swirl2 = fbm2(vec2(nu * 7.2 - nv * 5.1, lat * 14.0 + swirl1 * 2.2));
+      float bandCoord = lat * 10.5 + (swirl1 - 0.5) * 1.45 + (swirl2 - 0.5) * 0.42;
       float band1 = sin(bandCoord * 2.4) * 0.5 + 0.5;
-      float band2 = cos(bandCoord * 5.2 + swirl * 2.2) * 0.5 + 0.5;
+      float band2 = cos(bandCoord * 5.4 + swirl1 * 2.4) * 0.5 + 0.5;
 
-      vec3 pBase = mix(vec3(0.11, 0.24, 0.44), vec3(0.28, 0.58, 0.72), band1);
-      pBase = mix(pBase, vec3(0.74, 0.56, 0.76), smoothstep(0.55, 0.92, band2) * 0.55);
-      pBase = mix(pBase, vec3(0.92, 0.72, 0.52), smoothstep(0.68, 0.95, swirl) * 0.35);
+      // Swirling Great Anticyclone Oval Storm vortex on the sunlit southern hemisphere!
+      vec2 stormDelta = vec2((nu + 0.34) * 3.8, (lat + 0.24) * 6.8);
+      float stormD = length(stormDelta);
+      float stormMask = exp(-stormD * stormD * 2.4) * smoothstep(-0.2, 0.3, -nv);
+      float stormRing = sin(stormD * 14.0 - swirl2 * 3.0) * 0.5 + 0.5;
 
-      // Real shadow of the tilted rings cast onto the planet's clouds!
+      vec3 pBase = mix(vec3(0.08, 0.19, 0.40), vec3(0.24, 0.56, 0.76), band1);
+      pBase = mix(pBase, vec3(0.76, 0.56, 0.78), smoothstep(0.52, 0.90, band2) * 0.58);
+      pBase = mix(pBase, vec3(0.95, 0.74, 0.52), smoothstep(0.65, 0.94, swirl1) * 0.38);
+      pBase = mix(pBase, mix(vec3(0.96, 0.52, 0.38), vec3(1.0, 0.84, 0.68), stormRing), stormMask * 0.75);
+
+      // Real multi-band shadow of the rings cast across the planet clouds!
       float ringShad = 1.0;
       float denomSL = dot(pLight, ringN);
       if (abs(denomSL) > 1e-4) {
@@ -432,51 +571,77 @@ vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
           float rHit = length((hp - pCenter) + pLight * tSR);
           if (rHit > rInner && rHit < rOuter) {
             float rn = (rHit - rInner) / (rOuter - rInner);
-            float gap = smoothstep(0.575, 0.595, rn) * (1.0 - smoothstep(0.640, 0.662, rn));
-            float rOcc = smoothstep(0.0, 0.12, rn) * (1.0 - smoothstep(0.88, 1.0, rn)) * (1.0 - gap * 0.85);
-            ringShad = 1.0 - rOcc * 0.72;
+            float cas = smoothstep(0.565, 0.585, rn) * (1.0 - smoothstep(0.638, 0.658, rn));
+            float rOcc = smoothstep(0.0, 0.12, rn) * (1.0 - smoothstep(0.88, 1.0, rn)) * (1.0 - cas * 0.88);
+            ringShad = 1.0 - rOcc * 0.78;
           }
         }
       }
 
-      float ndl = smoothstep(-0.10, 0.78, dot(N, pLight));
-      float rim = pow(1.0 - max(dot(N, -rd), 0.0), 3.6);
-      vec3 litPlanet = pBase * (0.045 + 1.48 * ndl * ringShad);
-      // Glowing cerulean-cyan Rayleigh atmospheric limb on sunlit crescent!
-      litPlanet += vec3(0.24, 0.78, 1.05) * rim * (0.28 + 1.15 * max(dot(N, pLight) + 0.35, 0.0));
-      // Blend softly into atmospheric horizon haze if planet nears horizon
+      float rawNdl = dot(N, pLight);
+      float ndl = smoothstep(-0.08, 0.76, rawNdl);
+      // Warm golden-rose atmospheric twilight scattering right along the day/night terminator!
+      float terminator = exp(-pow((rawNdl - 0.03) * 6.5, 2.0));
+      float rim = pow(1.0 - max(dot(N, -rd), 0.0), 3.4);
+
+      vec3 litPlanet = pBase * (0.035 + 1.52 * ndl * ringShad);
+      litPlanet += vec3(0.62, 0.28, 0.44) * terminator * 0.24 * ringShad;
+      // Glowing cyan-sapphire Rayleigh atmospheric limb + subtle polar aurora!
+      litPlanet += vec3(0.22, 0.82, 1.12) * rim * (0.24 + 1.25 * max(rawNdl + 0.35, 0.0));
+      float polarAur = smoothstep(0.86, 0.96, abs(lat)) * (0.5 + 0.5 * sin(nu * 14.0 + time * 1.2));
+      litPlanet += vec3(0.12, 0.95, 0.78) * polarAur * 0.32;
+
       float horizClip = smoothstep(-0.01, 0.07, rd.y);
       sky = mix(sky, litPlanet, horizClip);
     }
 
-    // Front half of rings renders cleanly IN FRONT OF the planet!
+    // Front half of rings in front of the planet!
     if (hitRing && hitPlanet && tRing < tPlanet) {
       float horizClip = smoothstep(-0.01, 0.06, rd.y);
       sky = mix(sky, ringCol, ringAlpha * horizClip);
     }
 
-    // Small glowing companion ice moon near upper-left of the ring plane
-    vec3 moonDir2 = normalize(vec3(-0.22, 0.48, 0.848));
-    float mAng = acos(clamp(dot(rd, moonDir2), -1.0, 1.0));
-    if (mAng < 0.022) {
-      float mDisc = smoothstep(0.020, 0.017, mAng);
-      vec3 mR = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir2));
-      vec3 mU = cross(moonDir2, mR);
-      vec2 mUV = vec2(dot(rd - moonDir2, mR), dot(rd - moonDir2, mU)) / 0.020;
-      float mPhase = smoothstep(-0.3, 0.65, -mUV.x * 0.8 + mUV.y * 0.45);
-      sky = mix(sky, vec3(0.55, 0.88, 1.0) * (0.25 + 1.7 * mPhase), mDisc);
+    // 5. Companion Cratered Ice Moon (upper-left) + Inner Amber Ring Moon (lower-right)!
+    vec3 moon1Dir = normalize(vec3(-0.24, 0.46, 0.855));
+    float m1Ang = acos(clamp(dot(rd, moon1Dir), -1.0, 1.0));
+    if (m1Ang < 0.028) {
+      float mDisc = smoothstep(0.026, 0.0235, m1Ang);
+      vec3 mR = normalize(cross(vec3(0.0, 1.0, 0.0), moon1Dir));
+      vec3 mU = cross(moon1Dir, mR);
+      vec2 mUV = vec2(dot(rd - moon1Dir, mR), dot(rd - moon1Dir, mU)) / 0.026;
+      float mz = sqrt(max(1.0 - dot(mUV, mUV), 0.0));
+      vec3 mN = normalize(mR * mUV.x + mU * mUV.y - moon1Dir * mz);
+      float crat = fbm2(mUV * 5.2 + vec2(2.3, -1.7));
+      float mLit = smoothstep(-0.12, 0.75, dot(mN, pLight));
+      vec3 mBase = mix(vec3(0.45, 0.62, 0.78), vec3(0.92, 0.98, 1.05), smoothstep(0.32, 0.74, crat));
+      vec3 mCol = mBase * (0.08 + 1.65 * mLit) + vec3(0.18, 0.48, 0.75) * pow(1.0 - mz, 3.0) * 0.45;
+      sky = mix(sky, mCol, mDisc);
+    }
+
+    vec3 moon2Dir = normalize(vec3(0.50, 0.24, 0.832));
+    float m2Ang = acos(clamp(dot(rd, moon2Dir), -1.0, 1.0));
+    if (m2Ang < 0.015) {
+      float mDisc2 = smoothstep(0.0135, 0.0115, m2Ang);
+      vec3 mR2 = normalize(cross(vec3(0.0, 1.0, 0.0), moon2Dir));
+      vec3 mU2 = cross(moon2Dir, mR2);
+      vec2 mUV2 = vec2(dot(rd - moon2Dir, mR2), dot(rd - moon2Dir, mU2)) / 0.0135;
+      float mz2 = sqrt(max(1.0 - dot(mUV2, mUV2), 0.0));
+      vec3 mN2 = normalize(mR2 * mUV2.x + mU2 * mUV2.y - moon2Dir * mz2);
+      float mLit2 = smoothstep(-0.10, 0.75, dot(mN2, pLight));
+      vec3 mCol2 = vec3(0.96, 0.74, 0.56) * (0.10 + 1.55 * mLit2);
+      sky = mix(sky, mCol2, mDisc2);
     }
   }
 
   if (rd.y < 0.0) {
-    sky = mix(sky, vec3(0.010, 0.026, 0.044), smoothstep(0.0, -0.15, rd.y));
+    sky = mix(sky, vec3(0.008, 0.022, 0.040), smoothstep(0.0, -0.15, rd.y));
   }
 
   return sky;
 }
 
 // ---------------------------------------------------------------------------
-// Unified Multi-World Sky Dome (Worlds 0, 1 & 2 — 100% Seam-Free 360°!)
+// Unified Multi-World Sky Dome (Worlds 0..5 — 100% Seam-Free 360°!)
 // ---------------------------------------------------------------------------
 vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time, bool includeDiscs) {
   if (worldId == WORLD_ALIEN) {
@@ -492,10 +657,13 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
   vec3 zenith = getSkyZenithColor(sunDir);
   vec3 horizon = getSkyHorizonColor(sunDir, cosSun);
 
-  // Provence Lavender world adds a subtle poetic lilac-rose atmospheric perfume to the horizon
   if (worldId == WORLD_LAVENDER) {
     zenith = mix(zenith, zenith * vec3(1.06, 0.94, 1.18), 0.35);
     horizon = mix(horizon, horizon * vec3(1.04, 0.92, 1.14), 0.35);
+  } else if (worldId == WORLD_POPPY) {
+    horizon = mix(horizon, horizon * vec3(1.08, 0.95, 0.92), 0.25);
+  } else if (worldId == WORLD_DANDELION) {
+    zenith = mix(zenith, zenith * vec3(0.98, 1.04, 1.06), 0.22);
   }
 
   float horizPow = pow(1.0 - y, 3.6);
@@ -503,7 +671,9 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
 
   float goldBell = smoothstep(-0.14, 0.04, sunDir.y) * (1.0 - smoothstep(0.18, 0.45, sunDir.y));
   float warmBand = exp(-y * 9.0) * (0.42 + 0.58 * smoothstep(-0.2, 0.9, cosSun));
-  vec3 bandTint = (worldId == WORLD_LAVENDER) ? vec3(0.56, 0.24, 0.34) : vec3(0.56, 0.22, 0.065);
+  vec3 bandTint = (worldId == WORLD_LAVENDER) ? vec3(0.56, 0.24, 0.34)
+                : (worldId == WORLD_POPPY)    ? vec3(0.64, 0.22, 0.14)
+                : vec3(0.56, 0.22, 0.065);
   sky += bandTint * warmBand * goldBell;
 
   if (sunVis > 0.001) {
@@ -514,14 +684,15 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
     sky += sunTint * (mieWide * vec3(1.0, 0.78, 0.50) + mieMid * vec3(1.0, 0.84, 0.58) + mieTight) * sunVis;
   }
 
-  // Seamless 3D Starfield + Milky Way + Luminous Moon!
+  // Seamless 3D Starfield + Milky Way with Dust Lanes + Luminous Moon!
   float starVis = smoothstep(0.08, -0.06, sunDir.y);
   if (starVis > 0.01 && rd.y > 0.0) {
     float mwBand = exp(-pow((rd.x * 0.65 - rd.z * 0.45 + 0.15), 2.0) * 5.5) * smoothstep(0.02, 0.45, rd.y);
-    float mwDust = fbm2(vec2(rd.x * 3.1 + rd.z * 1.4, rd.y * 3.4 - rd.z * 2.1));
-    sky += vec3(0.030, 0.042, 0.084) * mwBand * mwDust * starVis;
+    float mwDust = fbm3Space(rd * 3.4 + vec3(2.1, -1.7, 3.3));
+    float mwLane = smoothstep(0.45, 0.72, fbm3Space(rd * 5.8 + vec3(-4.2, 2.6, 1.1)));
+    sky += vec3(0.036, 0.048, 0.096) * mwBand * mwDust * mix(1.0, 0.25, mwLane) * starVis;
 
-    sky += renderSeamlessStars(rd, time, starVis);
+    sky += renderSeamlessStars(rd, time, starVis, false);
 
     float cosMoon = max(dot(rd, moonDir), 0.0);
     sky += vec3(0.20, 0.30, 0.54) * (pow(cosMoon, 10.0) * 0.28 + pow(cosMoon, 96.0) * 0.65) * starVis;
@@ -626,13 +797,12 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
   return sky;
 }
 
-// Legacy alias kept for BikeOverlay convenience
 vec3 renderSky(vec3 rd, vec3 sunDir, vec3 moonDir, float time, bool includeDiscs) {
   return renderWorldSky(rd, WORLD_SUNFLOWER, sunDir, moonDir, time, includeDiscs);
 }
 
 // ---------------------------------------------------------------------------
-// Multi-World Volumetric Aerial Perspective Haze
+// Multi-World Volumetric Aerial Perspective Haze (All 6 Realms)
 // ---------------------------------------------------------------------------
 vec3 applyWorldHaze(vec3 col, float dist, vec3 rd, vec3 ro, int worldId, vec3 sunDir, vec3 moonDir) {
   float avgY = ro.y + rd.y * min(dist, 120.0) * 0.5;
@@ -641,8 +811,8 @@ vec3 applyWorldHaze(vec3 col, float dist, vec3 rd, vec3 ro, int worldId, vec3 su
   float fogAmt = 1.0 - exp(-dist * density);
 
   if (worldId == WORLD_ALIEN) {
-    vec3 alienFog = vec3(0.022, 0.088, 0.125) + vec3(0.04, 0.02, 0.08) * (0.5 + 0.5 * rd.x);
-    return mix(col, alienFog, clamp(fogAmt, 0.0, 0.90));
+    vec3 alienFog = vec3(0.016, 0.074, 0.112) + vec3(0.035, 0.015, 0.075) * (0.5 + 0.5 * rd.x);
+    return mix(col, alienFog, clamp(fogAmt, 0.0, 0.88));
   }
 
   float cosSun = max(dot(rd, sunDir), 0.0);
@@ -657,6 +827,13 @@ vec3 applyWorldHaze(vec3 col, float dist, vec3 rd, vec3 ro, int worldId, vec3 su
     goldFog = mix(goldFog, vec3(0.54, 0.38, 0.58), 0.36);
     dayFog  = mix(dayFog, vec3(0.64, 0.64, 0.88), 0.25);
     nightFog = mix(nightFog, vec3(0.032, 0.024, 0.088), 0.45);
+  } else if (worldId == WORLD_POPPY) {
+    goldFog = mix(goldFog, vec3(0.76, 0.36, 0.24), 0.24);
+  } else if (worldId == WORLD_TULIP) {
+    dayFog = mix(dayFog, vec3(0.68, 0.74, 0.90), 0.22);
+  } else if (worldId == WORLD_DANDELION) {
+    goldFog = mix(goldFog, vec3(0.78, 0.72, 0.60), 0.25);
+    nightFog = mix(nightFog, vec3(0.028, 0.042, 0.072), 0.35);
   }
 
   vec3 baseFog = mix(mix(goldFog, dayFog, dayW), nightFog, nightAmt);
