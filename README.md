@@ -4,8 +4,12 @@ A photorealistic, **100% pure-code & pure-math** WebGL2 sunflower field bicycle 
 
 ## Features
 - **100% Procedural Pure-Math WebGL2 Engine** — 6-pass HDR pipeline (`SceneWorld` → Half-Res `VolumetricPass` → `BikeOverlay` → Depth-Reprojected `TAA` → 4-Level Jimenez `Bloom` → `ACES Filmic Composite`).
-- **Full 24-Hour Changing Times of Day** — Seamless cycle across Dawn, Sunny Day, Molten Golden Hour, Violet Twilight, and Starry Moonlit Night with twinkling stars, Milky Way band, cratered Moon, and auto-igniting tungsten bicycle headlamp.
-- **Bioluminescent Fireflies at Night** — Multi-layer organically blinking golden-chartreuse fireflies drifting between the stalks after sunset, transitioning to fluttering butterflies and sunlit pollen motes by day.
+- **True See-Through Glowing Triangular Portals** — Occasional glowing triangular dimensional portals straddle the winding path; look straight through the open triangle with 1:1 3D parallax into the other side and ride smoothly across realms.
+- **Three Procedural Realms:**
+  - **Sunflower Valley** — 280-floret Fibonacci seed heads, curled golden petals, planar-reflective puddles, volumetric god-rays, and bioluminescent fireflies at night.
+  - **Provence Lavender Field** — Furrowed silvery-sage and royal-violet lavender hedgerows along a pale limestone gravel lane, entered at the opposite time of day (`+12h`).
+  - **Alien Bioluminescent World** — Exotic glowing cyan, turquoise, and neon-orchid lotus flora, floating luminous spores, and a cosmic nebula sky dominated by a huge 3D raytraced ringed gas giant planet.
+- **Full 24-Hour Changing Times of Day** — Seamless 360° sky wrapping across Dawn, Sunny Day, Molten Golden Hour, Violet Twilight, and Starry Moonlit Night with twinkling 3D stars, Milky Way band, cratered Moon, and auto-igniting tungsten bicycle headlamp.
 - **Volumetric Lighting & Planar-Reflective Puddles** — 3D raymarched crepuscular sun shafts plus irregular organic rainwater trail puddles with true planar reflections and live bicycle tire splash ripples.
 - **First-Person Bicycle Physics** — `W A S D` pedaling, braking, steering, carving bank lean, freewheel coasting, and gleaming brass bell (`Space`).
 - **Live-3D Title Screen & Mobile Support** — Editorial title screen with live Time-of-Day presets, mobile GPU resolution scaling, and ergonomic multi-touch controls (continuous steering slider, pedal/brake pads, bell/lamp/fast buttons, and swipe-to-look).

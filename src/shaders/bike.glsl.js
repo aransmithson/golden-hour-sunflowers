@@ -31,6 +31,7 @@ uniform vec3  uCamRight;
 uniform vec3  uCamUp;
 uniform float uFov;
 
+uniform int   uWorldId;
 uniform vec3  uSunDir;
 uniform vec3  uMoonDir;
 uniform float uWind;
@@ -279,14 +280,19 @@ vec3 shadeBikeHit(int mat, vec3 localPos, vec3 worldPos, vec3 N, vec3 rd, vec3 s
   vec3 V = -rd;
   vec3 Lsun = normalize(sunDir);
   vec3 Lmoon = normalize(moonDir);
-  float nightAmt = getNightFactor(Lsun);
-  vec3 L = (nightAmt > 0.6) ? Lmoon : Lsun;
-  vec3 keyCol = getSunColor(Lsun) + getMoonColor(Lsun);
+  bool isAlien = (uWorldId == WORLD_ALIEN);
+  float nightAmt = isAlien ? 1.0 : getNightFactor(Lsun);
+  vec3 L = isAlien ? normalize(vec3(0.20, 0.48, 0.85)) : ((nightAmt > 0.6) ? Lmoon : Lsun);
+  vec3 keyCol = isAlien ? vec3(0.24, 0.62, 0.85) * 0.95 : (getSunColor(Lsun) + getMoonColor(Lsun));
   vec3 H = normalize(L + V);
 
-  vec3 skyTop = getSkyZenithColor(Lsun);
-  vec3 skyHor = getSkyHorizonColor(Lsun, dot(N, Lsun));
-  vec3 meadowRefl = mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt);
+  vec3 skyTop = isAlien ? vec3(0.02, 0.08, 0.14) : getSkyZenithColor(Lsun);
+  vec3 skyHor = isAlien ? vec3(0.06, 0.22, 0.28) : getSkyHorizonColor(Lsun, dot(N, Lsun));
+  vec3 meadowRefl = isAlien
+    ? vec3(0.04, 0.22, 0.28)
+    : ((uWorldId == WORLD_LAVENDER)
+        ? mix(vec3(0.24, 0.12, 0.34), vec3(0.026, 0.018, 0.065), nightAmt)
+        : mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt));
 
   vec3 ps = rotateSteering(localPos, uBikeParams.x);
 
@@ -370,7 +376,7 @@ vec3 shadeBikeHit(int mat, vec3 localPos, vec3 worldPos, vec3 N, vec3 rd, vec3 s
   vec3 R = reflect(-V, N);
   vec3 envRefl;
   if (R.y > -0.04) {
-    envRefl = renderSky(normalize(vec3(R.x, max(R.y, 0.0), R.z)), Lsun, Lmoon, uTime, roughness < 0.25);
+    envRefl = renderWorldSky(normalize(vec3(R.x, max(R.y, 0.0), R.z)), uWorldId, Lsun, Lmoon, uTime, roughness < 0.25);
     envRefl = envRefl / (1.0 + envRefl * (roughness * 0.55));
   } else {
     envRefl = mix(meadowRefl, mix(vec3(0.55, 0.34, 0.08), vec3(0.04, 0.06, 0.12), nightAmt), smoothstep(-0.4, 0.0, R.y));
@@ -406,7 +412,7 @@ void main() {
 
   if (uHdrMode == 0) {
     worldCol = worldCol / max(1.0 - worldCol, 0.01);
-    worldDepth *= 500.0;
+    worldDepth = (worldDepth >= 0.992) ? 5000.0 : (worldDepth * 500.0);
   }
 
   vec3 finalCol = worldCol + volAdd;

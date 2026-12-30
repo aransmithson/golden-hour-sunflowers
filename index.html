@@ -17,12 +17,12 @@
   <!-- Subtle center dot when pointer-locked on desktop -->
   <div id="reticle" class="hidden" aria-hidden="true"></div>
 
-  <!-- Live-3D Cinematic Title Screen (frames the breathing valley without hiding it) -->
+  <!-- Live-3D Cinematic Title Screen -->
   <section id="title-screen" aria-label="Golden Hour title screen">
     <div class="title-top">
       <p class="eyebrow">100% Procedural Code &amp; Math &bull; Zero 3D Models</p>
       <h1 class="hero-title">Golden Hour</h1>
-      <p class="hero-tagline">A serene bicycle ride through an endless sunflower valley.</p>
+      <p class="hero-tagline">Ride through endless sunlit valleys and glowing dimensional portals.</p>
     </div>
 
     <div class="title-bottom">
@@ -51,54 +51,73 @@
         <span>Drag to Look</span>
       </p>
       <p class="title-hints mobile-only">
-        Slide left pad to steer &bull; Hold pedal to ride &bull; Swipe sky to look around
+        Slide left pad to steer &bull; Hold pedal to ride &bull; Swipe sky to look
       </p>
     </div>
   </section>
 
-  <!-- Minimal Riding HUD -->
+  <!-- Minimal Riding HUD (Single Flex Top Bar -> Zero Mobile Overlap!) -->
   <div id="hud" class="hud-hidden">
-    <div class="hud-top-left">
-      <button id="toggle-panel-btn" class="pill-btn" type="button" title="Time of day, atmosphere & audio (G)">
-        <span class="sun-dot"></span>
-        <span class="btn-label">Atmosphere</span>
-      </button>
-      <button id="wander-btn" class="pill-btn" type="button" title="Toggle scenic auto-cruise (R)">
-        <span class="btn-icon" aria-hidden="true">&#10148;</span>
-        <span class="btn-label">Auto-Ride:</span> <strong id="wander-state">Off</strong>
-      </button>
-      <button id="bell-btn" class="pill-btn desktop-only" type="button" title="Ring brass bicycle bell (Space)">
-        Bell
-      </button>
-      <button id="audio-btn" class="pill-btn active" type="button" title="Toggle soundtrack & nature sound (M)">
-        <span class="btn-icon" aria-hidden="true">&#9834;</span>
-        <span class="btn-label">Sound:</span> <strong id="audio-state">On</strong>
-      </button>
-      <button id="lock-btn" class="pill-btn desktop-only" type="button" title="Lock mouse for free look">
-        Free Look
-      </button>
-      <button id="title-btn" class="pill-btn desktop-only" type="button" title="Return to Title Screen">
-        Title
-      </button>
-    </div>
+    <header class="hud-top-bar">
+      <div class="hud-top-left">
+        <button id="toggle-panel-btn" class="pill-btn" type="button" title="Time of day, realms, atmosphere & audio (G)" aria-label="Atmosphere settings">
+          <span class="sun-dot"></span>
+          <span class="btn-label">Atmosphere</span>
+        </button>
+        <button id="wander-btn" class="pill-btn" type="button" title="Toggle scenic auto-cruise (R)" aria-label="Toggle Auto-Ride">
+          <span class="btn-icon" aria-hidden="true">&#10148;</span>
+          <span class="btn-label">Auto-Ride:</span>
+          <strong id="wander-state" class="desktop-only">Off</strong>
+        </button>
+        <button id="bell-btn" class="pill-btn desktop-only" type="button" title="Ring brass bicycle bell (Space)">
+          Bell
+        </button>
+        <button id="audio-btn" class="pill-btn active" type="button" title="Toggle soundtrack & nature sound (M)" aria-label="Toggle Sound">
+          <span class="btn-icon" aria-hidden="true">&#9834;</span>
+          <span class="btn-label">Sound:</span>
+          <strong id="audio-state" class="desktop-only">On</strong>
+        </button>
+        <button id="lock-btn" class="pill-btn desktop-only" type="button" title="Lock mouse for free look">
+          Free Look
+        </button>
+        <button id="title-btn" class="pill-btn desktop-only" type="button" title="Return to Title Screen">
+          Title
+        </button>
+      </div>
 
-    <div class="hud-top-right">
-      <button id="time-pill" class="stat-pill time-pill" type="button" title="Click to open Time of Day & Atmosphere">
-        <span id="time-icon" aria-hidden="true">&#9728;</span>
-        <strong id="time-clock">6:06 PM</strong>
-        <span class="sep desktop-only">&bull;</span>
-        <span id="time-period" class="desktop-only">Golden Hour</span>
-      </button>
-      <div class="stat-pill speed-pill" id="speed-display">0.0 km/h</div>
-      <div class="stat-pill desktop-only" id="fps-display">-- FPS</div>
-    </div>
+      <div class="hud-top-right">
+        <button id="time-pill" class="stat-pill time-pill" type="button" title="Click to open Sky, Realms & Time of Day">
+          <span id="time-icon" aria-hidden="true">&#9728;</span>
+          <strong id="time-clock">6:06 PM</strong>
+          <span class="sep desktop-only">&bull;</span>
+          <span id="time-period" class="desktop-only">Golden Hour</span>
+        </button>
+        <div class="stat-pill speed-pill" id="speed-display">0.0 km/h</div>
+        <div class="stat-pill desktop-only" id="fps-display">-- FPS</div>
+      </div>
+    </header>
 
-    <!-- Collapsible Atmosphere, Time-of-Day & Audio Panel -->
-    <aside id="settings-panel" class="panel collapsed" aria-label="Atmosphere and audio settings">
+    <!-- Collapsible Atmosphere, Realms, Time-of-Day & Audio Panel -->
+    <aside id="settings-panel" class="panel collapsed" aria-label="Atmosphere and realm settings">
       <div class="panel-header">
-        <h2>Sky &amp; Atmosphere</h2>
+        <h2>Sky &amp; Realms</h2>
         <button id="close-panel-btn" class="icon-btn" type="button" aria-label="Close settings">&times;</button>
       </div>
+
+      <div class="control-row">
+        <div class="label-line"><span>Current Realm</span><span id="val-realm">Sunflower Valley</span></div>
+        <div class="panel-realm-grid" role="group" aria-label="Choose realm">
+          <button class="realm-pill active" type="button" data-world="0">Sunflowers</button>
+          <button class="realm-pill" type="button" data-world="1">Lavender</button>
+          <button class="realm-pill" type="button" data-world="2">Alien World</button>
+        </div>
+      </div>
+
+      <div class="panel-portal-row">
+        <button id="summon-portal-btn" class="secondary-btn" type="button">&#9651; Summon Portal Ahead</button>
+      </div>
+
+      <div class="panel-divider"></div>
 
       <label class="control-row">
         <div class="label-line"><span>Time of Day</span><span id="val-time">6:06 PM &bull; Golden Hour</span></div>
@@ -166,7 +185,7 @@
       </div>
 
       <div class="toggle-row">
-        <span>Golden &amp; Firefly Glow</span>
+        <span>Golden &amp; Portal Glow</span>
         <input id="ctrl-bloom" type="checkbox" checked />
       </div>
 
@@ -188,7 +207,6 @@
 
     <!-- Ergonomic Multi-Touch Mobile Controls -->
     <div id="mobile-controls" class="mobile-controls hidden" aria-label="Touch riding controls">
-      <!-- Bottom-Left: Continuous Tactile Steering Slider Pad -->
       <div class="mob-left">
         <div id="steer-pad" class="steer-pad" role="slider" aria-label="Steer bicycle left or right" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
           <span class="steer-arrow left" aria-hidden="true">&#8249;</span>
@@ -200,7 +218,6 @@
         <div class="mob-caption">Slide to Steer</div>
       </div>
 
-      <!-- Bottom-Right: Action Pills + Pedal & Brake Pads -->
       <div class="mob-right">
         <div class="mob-mini-row">
           <button id="btn-mob-bell" class="mob-circle-btn" type="button" aria-label="Ring bicycle bell">Bell</button>

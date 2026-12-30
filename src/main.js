@@ -1,10 +1,12 @@
 /**
- * Golden Hour — Pure Serene Procedural Sunflower Bicycle Ride
- * - Authentic WASD & Multi-Touch Mobile bicycle physics, carving bank lean & slope gravity
- * - Full 24-hour celestial cycle (Dawn -> Sunny Day -> Golden Hour -> Dusk -> Starry Firefly Night)
- * - Auto-igniting vintage tungsten headlamp at dusk/night (or manual L / Lamp toggle)
- * - Rainwater trail puddles with live planar reflections & bicycle splash ripples
- * - Google AI Studio (Lyria 4) soundtrack & meadow ambient soundscape + live Web Audio SFX
+ * Golden Hour — Pure Serene Multi-World Procedural Bicycle Ride
+ * - 3 Pure-Math Procedural Realms:
+ *     0: Sunflower Valley (24h cycle, fireflies at night, puddles with planar reflections)
+ *     1: Provence Lavender Field (always glimpsed & entered at the OPPOSITE time of day!)
+ *     2: Alien Bioluminescent World (glowing cyan/magenta flora & huge 3D ringed gas giant planet!)
+ * - Occasional TRUE SEE-THROUGH GLOWING TRIANGULAR PORTALS along the winding path
+ * - Seamless 360° sky wrapping & full-bleed iPhone visualViewport canvas handling
+ * - Zero-overlap mobile flex header + multi-touch steering/pedaling/swipe-to-look
  */
 (function (global) {
   'use strict';
@@ -21,6 +23,11 @@
     getTimePeriodLabel,
     resolveStalkPush,
   } = NS.worldMath;
+
+  const WORLD_SUNFLOWER = 0;
+  const WORLD_LAVENDER  = 1;
+  const WORLD_ALIEN     = 2;
+  const REALM_NAMES = ['Sunflower Valley', 'Lavender Field', 'Alien World'];
 
   const isMobileDevice =
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
@@ -49,6 +56,7 @@
   const titleBtn = document.getElementById('title-btn');
   const resetPosBtn = document.getElementById('reset-pos-btn');
   const panelTitleBtn = document.getElementById('panel-title-btn');
+  const summonPortalBtn = document.getElementById('summon-portal-btn');
 
   const timePill = document.getElementById('time-pill');
   const timeIcon = document.getElementById('time-icon');
@@ -58,6 +66,7 @@
   const fpsDisplay = document.getElementById('fps-display');
   const controlsBar = document.getElementById('controls-bar');
 
+  const valRealm = document.getElementById('val-realm');
   const ctrlTime = document.getElementById('ctrl-time');
   const ctrlCycle = document.getElementById('ctrl-cycle');
   const ctrlCycleSpeed = document.getElementById('ctrl-cycle-speed');
@@ -80,6 +89,7 @@
   const valAmbience = document.getElementById('val-ambience');
 
   const todPills = Array.from(document.querySelectorAll('.tod-pill'));
+  const realmPills = Array.from(document.querySelectorAll('.realm-pill'));
 
   // Mobile Touch Controls Elements
   const mobileControls = document.getElementById('mobile-controls');
@@ -110,8 +120,14 @@
     ];
   }
 
+  function wrapAngle(a) {
+    let r = (a + Math.PI) % (Math.PI * 2);
+    if (r < 0) r += Math.PI * 2;
+    return r - Math.PI;
+  }
+
   // ==========================================================================
-  // Bicycle, Rider & 24-Hour Atmosphere State
+  // Bicycle, Rider, Multi-World & Occasional Triangular Portal State
   // ==========================================================================
   const WHEEL_RADIUS = 0.345;
   const WHEELBASE = 1.06;
@@ -139,15 +155,16 @@
 
   const rider = {
     lookYaw: 0.0,
-    lookPitch: -0.11,
+    lookPitch: -0.10,
     lastMouseTime: -10,
   };
 
   const settings = {
+    worldId: WORLD_SUNFLOWER,
     timeOfDay: 18.1,         // 6:06 PM Molten Golden Hour!
     azimuthOffset: 0.0,
     dayNightCycle: true,
-    cycleSpeed: 1.0,         // 1.0x -> ~4.5 min per full 24h cycle (golden hour -> firefly night in ~55s!)
+    cycleSpeed: 1.0,
     wind: 1.0,
     exposure: 1.05,
     renderScale: isMobileDevice ? 0.60 : 0.85,
@@ -163,16 +180,86 @@
     entered: false,
   };
 
-  // Sync initial UI values for mobile vs desktop
   ctrlScale.value = settings.renderScale.toFixed(2);
   valScale.textContent = `${settings.renderScale.toFixed(2)}x`;
   ctrlTouch.checked = settings.touchControls;
 
-  // Live puddle tire splash state
+  // Occasional Glowing Triangular Dimensional Portal State
+  const portal = {
+    active: false,
+    x: 0,
+    y: 0,
+    z: 36,
+    fwdX: 0,
+    fwdZ: 1,
+    halfBaseW: 1.68,
+    triHeight: 3.25,
+    destWorld: WORLD_LAVENDER,
+    fade: 1.0,
+    crossed: false,
+    prevSignedDist: -999,
+    encounterCount: 0, // Portal #1 -> Lavender, #2 -> Back to Sunflowers, #3 -> Alien Ringed Planet, then alternates with occasional Alien!
+  };
+
+  function chooseNextDestWorld(fromWorld, count) {
+    if (fromWorld === WORLD_ALIEN) {
+      // Return smoothly to Sunflower Valley (or occasionally Lavender!)
+      return count % 2 === 0 ? WORLD_SUNFLOWER : WORLD_LAVENDER;
+    }
+    // Every 3rd portal (starting on #3) opens into the Alien Bioluminescent Ringed-Planet World!
+    if (count > 0 && count % 3 === 0) {
+      return WORLD_ALIEN;
+    }
+    // Otherwise toggle cleanly between Sunflower Valley <-> Provence Lavender Field!
+    return fromWorld === WORLD_SUNFLOWER ? WORLD_LAVENDER : WORLD_SUNFLOWER;
+  }
+
+  function spawnPortalAtZ(targetZ, forcedDestWorld = null) {
+    portal.encounterCount++;
+    const dest =
+      forcedDestWorld !== null
+        ? forcedDestWorld
+        : chooseNextDestWorld(settings.worldId, portal.encounterCount);
+    const px = pathCenterX(targetZ);
+    const py = terrainH(px, targetZ);
+    const slope = pathSlopeX(targetZ);
+    const len = Math.hypot(slope, 1.0) || 1.0;
+
+    portal.active = true;
+    portal.x = px;
+    portal.y = py;
+    portal.z = targetZ;
+    portal.fwdX = slope / len;
+    portal.fwdZ = 1.0 / len;
+    portal.destWorld = dest;
+    portal.fade = 1.0;
+    portal.crossed = false;
+    portal.prevSignedDist = (bike.x - px) * portal.fwdX + (bike.z - py * 0 - targetZ) * portal.fwdZ;
+  }
+
+  function summonPortalAhead(forcedDestWorld = null, distMeters = 15.0) {
+    const dirZ = Math.cos(bike.heading) >= -0.25 ? 1 : -1;
+    const pz = bike.z + dirZ * distMeters;
+    spawnPortalAtZ(pz, forcedDestWorld);
+    if (dirZ < 0) {
+      portal.fwdX = -portal.fwdX;
+      portal.fwdZ = -portal.fwdZ;
+    }
+    portal.prevSignedDist = (bike.x - portal.x) * portal.fwdX + (bike.z - portal.z) * portal.fwdZ;
+  }
+
+  function computeDestTimeOfDay(curTime, destWorld) {
+    if (destWorld === WORLD_ALIEN) return 22.4;
+    // Lavender <-> Sunflowers always steps into the OPPOSITE time of day (+12h)!
+    return (curTime + 12.0) % 24.0;
+  }
+
+  // First occasional portal awaits ~36m down the sunflower trail (visibly shimmering around the bend!)
+  spawnPortalAtZ(38.0, WORLD_LAVENDER);
+
   let splash = [0, 0, -10, 0];
   let lastSplashTime = -10;
 
-  // Multi-touch virtual control state
   const touchInput = {
     steer: 0.0,
     steerPointerId: null,
@@ -194,6 +281,8 @@
   let pointerLocked = false;
   let elapsed = 0;
   let lampPowerCurrent = 0.0;
+  let lastCssW = 0;
+  let lastCssH = 0;
 
   function syncTouchControlsVisibility() {
     const show = settings.touchControls && settings.entered;
@@ -201,19 +290,32 @@
     controlsBar.classList.toggle('hidden', settings.touchControls);
   }
 
+  function updateRealmUI() {
+    valRealm.textContent = REALM_NAMES[settings.worldId] || REALM_NAMES[0];
+    for (const pill of realmPills) {
+      const wid = parseInt(pill.dataset.world, 10);
+      pill.classList.toggle('active', wid === settings.worldId);
+    }
+  }
+
   function updateTimeUI() {
     const h = ((settings.timeOfDay % 24) + 24) % 24;
     const clockStr = formatTimeOfDay(h);
-    const period = getTimePeriodLabel(h);
-    timeClockEl.textContent = clockStr;
+    const period =
+      settings.worldId === WORLD_ALIEN
+        ? 'Alien Twilight'
+        : settings.worldId === WORLD_LAVENDER
+          ? `${getTimePeriodLabel(h)} · Lavender`
+          : getTimePeriodLabel(h);
+
+    timeClockEl.textContent = settings.worldId === WORLD_ALIEN ? 'Alien' : clockStr;
     timePeriodEl.textContent = period;
-    valTime.textContent = `${clockStr} · ${period}`;
+    valTime.textContent = `${clockStr} · ${getTimePeriodLabel(h)}`;
     ctrlTime.value = h.toFixed(2);
 
-    const isNightish = h >= 19.3 || h < 5.3;
-    timeIcon.innerHTML = isNightish ? '&#9790;' : '&#9728;';
+    const isNightish = settings.worldId === WORLD_ALIEN || h >= 19.3 || h < 5.3;
+    timeIcon.innerHTML = settings.worldId === WORLD_ALIEN ? '&#10022;' : isNightish ? '&#9790;' : '&#9728;';
 
-    // Highlight closest preset pill
     let closestPillHour = null;
     let bestDiff = 1.6;
     for (const pill of todPills) {
@@ -233,6 +335,13 @@
 
   function setTimeOfDay(hours) {
     settings.timeOfDay = ((hours % 24) + 24) % 24;
+    updateTimeUI();
+    if (renderer) renderer.invalidateHistory();
+  }
+
+  function setWorld(worldId) {
+    settings.worldId = Math.max(0, Math.min(2, worldId | 0));
+    updateRealmUI();
     updateTimeUI();
     if (renderer) renderer.invalidateHistory();
   }
@@ -281,14 +390,13 @@
       bikeOrigin[2] + bRight[2] * eyeLX + bUp[2] * eyeLY + bFwd[2] * eyeLZ,
     ];
 
-    // Gentle cinematic gaze breathing while on Title Screen
     const titleSwayYaw = settings.entered ? 0.0 : Math.sin(elapsed * 0.24) * 0.14;
     const titleSwayPitch = settings.entered ? 0.0 : 0.055 + Math.sin(elapsed * 0.17) * 0.025;
 
     const worldYaw = bike.heading + rider.lookYaw + titleSwayYaw;
     const worldPitch = Math.max(
-      -1.05,
-      Math.min(1.15, bike.pitchSlope * 0.65 + rider.lookPitch + titleSwayPitch)
+      -0.82,
+      Math.min(0.84, bike.pitchSlope * 0.65 + rider.lookPitch + titleSwayPitch)
     );
 
     const cp = Math.cos(worldPitch);
@@ -327,7 +435,9 @@
     bike.roll = 0.0;
     bike.brakePull = 0.0;
     rider.lookYaw = 0.0;
-    rider.lookPitch = -0.11;
+    rider.lookPitch = -0.10;
+    portal.encounterCount = 0;
+    spawnPortalAtZ(38.0, settings.worldId === WORLD_SUNFLOWER ? WORLD_LAVENDER : WORLD_SUNFLOWER);
     if (renderer) renderer.invalidateHistory();
   }
 
@@ -372,7 +482,7 @@
     audio.init();
     audio.setVolumes(settings.musicVolume, settings.ambienceVolume);
     toggleAutoRide(autoCruise);
-    if (bike.speed < 0.8) bike.speed = autoCruise ? 4.2 : 2.6;
+    if (bike.speed < 0.8) bike.speed = autoCruise ? 4.4 : 2.6;
   }
 
   function showTitleScreen() {
@@ -384,12 +494,22 @@
     if (document.pointerLockElement === canvas && document.exitPointerLock) {
       document.exitPointerLock();
     }
-    // Reset touch states cleanly
     touchInput.steer = 0;
     touchInput.pedal = false;
     touchInput.brake = false;
     touchInput.sprint = false;
     updateSteerKnobUI(0);
+  }
+
+  function syncViewportSize() {
+    if (!renderer) return;
+    const cw = Math.round(canvas.clientWidth || window.innerWidth);
+    const ch = Math.round(canvas.clientHeight || window.innerHeight);
+    if (cw > 0 && ch > 0 && (cw !== lastCssW || ch !== lastCssH)) {
+      lastCssW = cw;
+      lastCssH = ch;
+      renderer.resize(cw, ch, settings.renderScale);
+    }
   }
 
   // ==========================================================================
@@ -401,13 +521,14 @@
   function startRendererInit() {
     try {
       renderer = new SunflowerRenderer(canvas, settings.renderScale, isMobileDevice);
+      syncViewportSize();
     } catch (err) {
       showError(err);
     }
   }
 
   // ==========================================================================
-  // Title Screen & HUD Wiring
+  // Title Screen, Realm & HUD Wiring
   // ==========================================================================
   enterBtn.addEventListener('click', () => startRide(false));
   enterAutoBtn.addEventListener('click', () => startRide(true));
@@ -419,10 +540,24 @@
     });
   }
 
-  timePill.addEventListener('click', () => {
-    settingsPanel.classList.toggle('collapsed');
+  for (const pill of realmPills) {
+    pill.addEventListener('click', () => {
+      const wid = parseInt(pill.dataset.world, 10);
+      if (!Number.isNaN(wid)) {
+        setWorld(wid);
+        if (portal.active && portal.destWorld === wid) {
+          portal.destWorld = chooseNextDestWorld(wid, portal.encounterCount);
+        }
+      }
+    });
+  }
+
+  summonPortalBtn.addEventListener('click', () => {
+    summonPortalAhead(null, 15.0);
+    settingsPanel.classList.add('collapsed');
   });
 
+  timePill.addEventListener('click', () => settingsPanel.classList.toggle('collapsed'));
   togglePanelBtn.addEventListener('click', () => settingsPanel.classList.toggle('collapsed'));
   closePanelBtn.addEventListener('click', () => settingsPanel.classList.add('collapsed'));
   wanderBtn.addEventListener('click', () => toggleAutoRide());
@@ -450,13 +585,8 @@
     lockBtn.textContent = pointerLocked ? 'Locked (Esc)' : 'Free Look';
   });
 
-  // Settings Sliders & Toggles
-  ctrlTime.addEventListener('input', () => {
-    setTimeOfDay(parseFloat(ctrlTime.value));
-  });
-  ctrlCycle.addEventListener('change', () => {
-    settings.dayNightCycle = ctrlCycle.checked;
-  });
+  ctrlTime.addEventListener('input', () => setTimeOfDay(parseFloat(ctrlTime.value)));
+  ctrlCycle.addEventListener('change', () => { settings.dayNightCycle = ctrlCycle.checked; });
   ctrlCycleSpeed.addEventListener('input', () => {
     settings.cycleSpeed = parseFloat(ctrlCycleSpeed.value);
     valCycleSpeed.textContent = `${settings.cycleSpeed.toFixed(1)}x`;
@@ -472,7 +602,8 @@
   ctrlScale.addEventListener('input', () => {
     settings.renderScale = parseFloat(ctrlScale.value);
     valScale.textContent = `${settings.renderScale.toFixed(2)}x`;
-    if (renderer) renderer.resize(window.innerWidth, window.innerHeight, settings.renderScale);
+    lastCssW = 0;
+    syncViewportSize();
   });
   ctrlMusic.addEventListener('input', () => {
     settings.musicVolume = parseFloat(ctrlMusic.value);
@@ -484,9 +615,7 @@
     valAmbience.textContent = `${Math.round(settings.ambienceVolume * 100)}%`;
     audio.setVolumes(settings.musicVolume, settings.ambienceVolume);
   });
-  ctrlLamp.addEventListener('change', () => {
-    toggleLamp(ctrlLamp.checked);
-  });
+  ctrlLamp.addEventListener('change', () => toggleLamp(ctrlLamp.checked));
   ctrlTouch.addEventListener('change', () => {
     settings.touchControls = ctrlTouch.checked;
     syncTouchControlsVisibility();
@@ -495,12 +624,10 @@
     settings.enableTAA = ctrlTAA.checked;
     if (renderer) renderer.invalidateHistory();
   });
-  ctrlBloom.addEventListener('change', () => {
-    settings.enableBloom = ctrlBloom.checked;
-  });
+  ctrlBloom.addEventListener('change', () => { settings.enableBloom = ctrlBloom.checked; });
 
   // ==========================================================================
-  // Desktop Mouse & Keyboard Input
+  // Desktop Mouse & Keyboard Input (360° Seamless Yaw Wrap!)
   // ==========================================================================
   canvas.addEventListener('mousedown', (e) => {
     if (!settings.entered) return;
@@ -526,8 +653,8 @@
       return;
     }
     const sensitivity = pointerLocked ? 0.0020 : 0.0036;
-    rider.lookYaw = Math.max(-2.15, Math.min(2.15, rider.lookYaw + dx * sensitivity));
-    rider.lookPitch = Math.max(-0.88, Math.min(0.95, rider.lookPitch - dy * sensitivity));
+    rider.lookYaw = wrapAngle(rider.lookYaw + dx * sensitivity);
+    rider.lookPitch = Math.max(-0.76, Math.min(0.76, rider.lookPitch - dy * sensitivity));
     rider.lastMouseTime = elapsed;
   });
 
@@ -547,7 +674,6 @@
       } else if (code === 'KeyL' && !wasDown) {
         toggleLamp();
       } else if (code === 'KeyT' && !wasDown) {
-        // Quick cycle through scenic time presets!
         const presets = [5.8, 12.5, 18.1, 19.15, 22.5];
         const next = presets.find((h) => h > settings.timeOfDay + 0.4) ?? presets[0];
         setTimeOfDay(next);
@@ -572,7 +698,7 @@
   window.addEventListener('keyup', (e) => { keys.delete(e.code); });
 
   // ==========================================================================
-  // Multi-Touch Mobile Controls (Simultaneous Steer + Pedal + Free-Look Swipe)
+  // Multi-Touch Mobile Controls (Simultaneous Steer + Pedal + Seamless 360° Swipe Look!)
   // ==========================================================================
   function updateSteerKnobUI(normVal) {
     const maxPx = Math.max(24, (steerPad.clientWidth - 62) * 0.5);
@@ -585,7 +711,6 @@
     const half = Math.max(rect.width * 0.5, 1);
     const raw = (clientX - (rect.left + half)) / (half - 16);
     const clamped = Math.max(-1.0, Math.min(1.0, raw));
-    // Gentle center deadzone for effortless straight riding
     const shaped = Math.abs(clamped) < 0.08 ? 0.0 : clamped;
     touchInput.steer = shaped;
     updateSteerKnobUI(shaped);
@@ -618,7 +743,6 @@
   steerPad.addEventListener('pointerup', releaseSteer);
   steerPad.addEventListener('pointercancel', releaseSteer);
 
-  // Pedal & Brake hold buttons
   function bindHoldButton(btn, propName, pointerProp) {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -643,7 +767,6 @@
   bindHoldButton(btnPedal, 'pedal', 'pedalPointerId');
   bindHoldButton(btnBrake, 'brake', 'brakePointerId');
 
-  // Toggle sprint on mobile for relaxed one-thumb fast cruising
   btnSprint.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     audio.init();
@@ -665,7 +788,6 @@
     toggleLamp();
   });
 
-  // Free-look swipe directly on canvas (doesn't interfere with steer/pedal touch pointers!)
   canvas.addEventListener('pointerdown', (e) => {
     if (!settings.entered || e.pointerType === 'mouse') return;
     audio.init();
@@ -682,37 +804,93 @@
     const dy = e.clientY - touchInput.lastLookY;
     touchInput.lastLookX = e.clientX;
     touchInput.lastLookY = e.clientY;
-    rider.lookYaw = Math.max(-2.15, Math.min(2.15, rider.lookYaw + dx * 0.0042));
-    rider.lookPitch = Math.max(-0.88, Math.min(0.95, rider.lookPitch - dy * 0.0042));
+    rider.lookYaw = wrapAngle(rider.lookYaw + dx * 0.0045);
+    rider.lookPitch = Math.max(-0.76, Math.min(0.76, rider.lookPitch - dy * 0.0042));
     rider.lastMouseTime = elapsed;
   });
 
   function releaseLook(e) {
-    if (e.pointerId === touchInput.lookPointerId) {
-      touchInput.lookPointerId = null;
-    }
+    if (e.pointerId === touchInput.lookPointerId) touchInput.lookPointerId = null;
   }
   canvas.addEventListener('pointerup', releaseLook);
   canvas.addEventListener('pointercancel', releaseLook);
 
-  window.addEventListener('resize', () => {
-    if (renderer) renderer.resize(window.innerWidth, window.innerHeight, settings.renderScale);
-  });
+  // Full-bleed iPhone Safari resize & orientation listeners
+  window.addEventListener('resize', syncViewportSize);
+  window.addEventListener('orientationchange', () => setTimeout(syncViewportSize, 120));
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewportSize);
+  }
 
   // ==========================================================================
-  // Bicycle Physics & 24-Hour Day/Night Update
+  // Bicycle Physics, 24h Day/Night & See-Through Triangular Portal Crossing!
   // ==========================================================================
+  function updatePortalLifecycle(dt) {
+    if (!portal.active) return;
+
+    // Track crossing at the exact rider eye position (0.44m behind bike origin) for 100% seamless zero-flash transition!
+    const eyeX = bike.x - Math.sin(bike.heading) * 0.44;
+    const eyeZ = bike.z - Math.cos(bike.heading) * 0.44;
+    const dx = eyeX - portal.x;
+    const dz = eyeZ - portal.z;
+    const signedDist = dx * portal.fwdX + dz * portal.fwdZ;
+    const rgtX = portal.fwdZ;
+    const rgtZ = -portal.fwdX;
+    const lateralDist = Math.abs(dx * rgtX + dz * rgtZ);
+
+    // Detect exact seamless crossing through the glowing triangular portal plane!
+    if (!portal.crossed && portal.prevSignedDist < 0.0 && signedDist >= 0.0 && lateralDist < portal.halfBaseW + 0.35) {
+      portal.crossed = true;
+      const prevWorld = settings.worldId;
+      const destWorld = portal.destWorld;
+
+      settings.worldId = destWorld;
+      settings.timeOfDay = computeDestTimeOfDay(settings.timeOfDay, destWorld);
+      updateRealmUI();
+      updateTimeUI();
+
+      // Flip the portal's destination behind us so glancing back briefly shows the realm we just left!
+      portal.destWorld = prevWorld;
+      audio.playPortalWhoosh(destWorld);
+      if (renderer) renderer.invalidateHistory();
+    }
+
+    portal.prevSignedDist = signedDist;
+
+    // Fade out behind us once crossed, then schedule the next occasional portal 64..84m down the trail!
+    if (portal.crossed) {
+      if (signedDist > 5.0) {
+        portal.fade = Math.max(0.0, portal.fade - dt * 1.2);
+      }
+      if (signedDist > 16.0 || portal.fade <= 0.01) {
+        const spacing = 64.0 + (portal.encounterCount % 3) * 9.0;
+        const dirZ = Math.cos(bike.heading) >= -0.25 ? 1 : -1;
+        spawnPortalAtZ(bike.z + dirZ * spacing, null);
+        if (dirZ < 0) {
+          portal.fwdX = -portal.fwdX;
+          portal.fwdZ = -portal.fwdZ;
+        }
+        const nEyeX = bike.x - Math.sin(bike.heading) * 0.44;
+        const nEyeZ = bike.z - Math.cos(bike.heading) * 0.44;
+        portal.prevSignedDist = (nEyeX - portal.x) * portal.fwdX + (nEyeZ - portal.z) * portal.fwdZ;
+      }
+    } else if (Math.hypot(dx, dz) > 135.0 && signedDist > 20.0) {
+      const dirZ = Math.cos(bike.heading) >= -0.25 ? 1 : -1;
+      spawnPortalAtZ(bike.z + dirZ * 56.0, null);
+    }
+  }
+
   function updateSimulation(dt, celestial) {
-    // Advance 24-hour celestial clock gracefully while riding!
-    if (settings.dayNightCycle && settings.entered) {
-      // 0.042 hours/sec at 1.0x => peaceful ~9.5 min per full 24h cycle (golden hour -> dusk -> firefly night naturally!)
+    if (settings.dayNightCycle && settings.entered && settings.worldId !== WORLD_ALIEN) {
       settings.timeOfDay = (settings.timeOfDay + dt * 0.042 * settings.cycleSpeed) % 24.0;
     }
 
-    // Smooth auto-headlamp as dusk & firefly night arrive (or manual override)
+    const isAlien = settings.worldId === WORLD_ALIEN;
     const targetLamp = settings.lampManual
       ? 1.0
-      : Math.max(0.0, Math.min(1.0, (celestial.duskAmt - 0.30) / 0.55));
+      : isAlien
+        ? 0.65
+        : Math.max(0.0, Math.min(1.0, (celestial.duskAmt - 0.30) / 0.55));
     lampPowerCurrent += (targetLamp - lampPowerCurrent) * (1.0 - Math.exp(-3.5 * dt));
 
     const pedalKey = keys.has('KeyW') || keys.has('ArrowUp') || touchInput.pedal;
@@ -736,7 +914,7 @@
 
     if (settings.autoRide && settings.entered) {
       const lookAheadZ = bike.z + 3.8;
-      const targetX = pathCenterX(lookAheadZ) + Math.sin(elapsed * 0.25) * 0.24;
+      const targetX = pathCenterX(lookAheadZ) + Math.sin(elapsed * 0.25) * 0.20;
       const desiredHeading = Math.atan2(targetX - bike.x, lookAheadZ - bike.z);
       let headingErr = desiredHeading - bike.heading;
       while (headingErr > Math.PI) headingErr -= Math.PI * 2;
@@ -817,10 +995,13 @@
     bike.tuck += ((tuckKey ? 1.0 : 0.0) - bike.tuck) * (1.0 - Math.exp(-7.0 * dt));
     bike.trailVib += dt * (12.0 + absSpd * 3.8);
 
-    // Gently re-center look yaw while riding after releasing mouse/touch
-    if (elapsed - rider.lastMouseTime > 1.35 && absSpd > 0.6 && !isDragging && touchInput.lookPointerId === null) {
-      rider.lookYaw += (0.0 - rider.lookYaw) * (1.0 - Math.exp(-2.2 * dt));
+    // Smoothly re-center free-look yaw when riding hands-free
+    if (elapsed - rider.lastMouseTime > 1.5 && absSpd > 0.6 && !isDragging && touchInput.lookPointerId === null) {
+      rider.lookYaw += (0.0 - rider.lookYaw) * (1.0 - Math.exp(-2.0 * dt));
     }
+
+    // Check Glowing Triangular Portal Crossing!
+    updatePortalLifecycle(dt);
 
     // Rainwater Puddle Tire Splash Detection
     const frontTireX = bike.x + Math.sin(bike.heading) * 0.55;
@@ -832,7 +1013,8 @@
       audio.playPuddleSplash(absSpd);
     }
 
-    audio.update(dt, bike.speed, pedalInput > 0 && bike.speed > 0.2, offPath, celestial.nightAmt);
+    const effectiveNight = settings.worldId === WORLD_ALIEN ? 1.0 : celestial.nightAmt;
+    audio.update(dt, bike.speed, pedalInput > 0 && bike.speed > 0.2, offPath, effectiveNight);
   }
 
   // ==========================================================================
@@ -850,6 +1032,8 @@
     lastTime = now;
     elapsed += dt;
 
+    syncViewportSize();
+
     if (renderer && !rendererReady) {
       try {
         if (renderer.pollReady()) {
@@ -857,6 +1041,7 @@
           enterBtn.disabled = false;
           enterBtn.textContent = 'Start Ride';
           enterAutoBtn.disabled = false;
+          updateRealmUI();
           updateTimeUI();
         }
       } catch (err) {
@@ -871,10 +1056,11 @@
     if (settings.entered) {
       updateSimulation(dt, celestial);
     } else {
-      // On Title Screen, smoothly reflect headlamp glow for dusk/night previews!
       const targetLamp = settings.lampManual
         ? 1.0
-        : Math.max(0.0, Math.min(1.0, (celestial.duskAmt - 0.30) / 0.55));
+        : settings.worldId === WORLD_ALIEN
+          ? 0.65
+          : Math.max(0.0, Math.min(1.0, (celestial.duskAmt - 0.30) / 0.55));
       lampPowerCurrent += (targetLamp - lampPowerCurrent) * (1.0 - Math.exp(-5.0 * dt));
       bike.bellHit = Math.max(0.0, bike.bellHit - dt * 2.4);
     }
@@ -888,7 +1074,6 @@
       ];
       const { camPos, camFwd, camRight, camUp } = computeRiderCamera(bikeBasis, bikeOrigin);
 
-      // Compute vintage bicycle headlamp world position & steered direction!
       const cs = Math.cos(bike.steerAngle);
       const ss = Math.sin(bike.steerAngle);
       const lampLocal = [0.22 * ss, -0.05, 0.22 * cs];
@@ -903,10 +1088,16 @@
         bikeBasis.fwd[2] * cs + bikeBasis.right[2] * ss - bikeBasis.up[2] * 0.14,
       ]);
 
-      // Keep horizontal framing generous on portrait phones so handlebars & valley breathe beautifully
-      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      // Destination world celestial vectors (exact opposite time of day for Lavender <-> Sunflowers!)
+      const destTime = computeDestTimeOfDay(settings.timeOfDay, portal.destWorld);
+      const destCel = computeCelestialState(destTime, settings.azimuthOffset);
+
+      // Balanced portrait FOV on iPhone: frames handlebars & valley cleanly WITHOUT zenith sky fold!
+      const cw = canvas.clientWidth || window.innerWidth;
+      const ch = canvas.clientHeight || window.innerHeight;
+      const aspect = cw / Math.max(ch, 1);
       const fov = aspect < 1.0
-        ? Math.min(1.76, Math.max(1.24, 2.0 * Math.atan(0.62 / Math.max(aspect, 0.35))))
+        ? Math.min(1.56, Math.max(1.24, 2.0 * Math.atan(0.55 / Math.max(aspect, 0.38))))
         : 1.24;
 
       renderer.render({
@@ -916,6 +1107,7 @@
         camRight,
         camUp,
         fov,
+        worldId: settings.worldId,
         sunDir: celestial.sunDir,
         moonDir: celestial.moonDir,
         wind: settings.wind,
@@ -931,10 +1123,14 @@
         lampPos,
         lampDir,
         lampPower: lampPowerCurrent,
+        portalPos: [portal.x, portal.y, portal.z],
+        portalBasis: [portal.fwdX, portal.fwdZ, portal.halfBaseW, portal.triHeight],
+        portalInfo: [portal.active ? 1.0 : 0.0, portal.destWorld, portal.fade, elapsed],
+        destSunDir: destCel.sunDir,
+        destMoonDir: destCel.moonDir,
       });
     }
 
-    // Throttled HUD updates
     uiClockAccum += dt;
     if (uiClockAccum >= 0.20) {
       uiClockAccum = 0;
@@ -955,16 +1151,19 @@
     }
   }
 
+  updateRealmUI();
   updateTimeUI();
 
-  // Expose live state for inspection & verification
   global.__sunflowerApp = {
     bike,
     rider,
     settings,
+    portal,
     touchInput,
     isMobileDevice,
     setTimeOfDay,
+    setWorld,
+    summonPortalAhead,
     startRide,
     showTitleScreen,
     resetToFootpath,

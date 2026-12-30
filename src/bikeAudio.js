@@ -219,6 +219,33 @@
       strike(0.115, 0.85);
     }
 
+    // Serene resonant harmonic shimmer when gliding through a Glowing Triangular Portal!
+    playPortalWhoosh(destWorld) {
+      this.init();
+      if (!this.ctx || this.muted) return;
+      const t0 = this.ctx.currentTime;
+      const chord =
+        destWorld === 2
+          ? [293.66, 440.0, 554.37, 659.25, 880.0]   // Alien World: shimmering Lydian-crystalline glow
+          : destWorld === 1
+            ? [261.63, 392.0, 493.88, 587.33, 783.99] // Lavender Field: dreamy velvet Cmaj9 bloom
+            : [293.66, 369.99, 440.0, 587.33, 739.99]; // Sunflowers: warm radiant D major sunrise
+      chord.forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+        const st = t0 + i * 0.045;
+        osc.frequency.setValueAtTime(freq * 0.96, st);
+        osc.frequency.exponentialRampToValueAtTime(freq, st + 0.35);
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(0.032 * this.ambienceVolume, st + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.00008, st + 1.85);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(st);
+        osc.stop(st + 1.9);
+      });
+    }
+
     playPuddleSplash(speed) {
       if (!this.ctx || !this.noiseBuf || this.muted) return;
       const t0 = this.ctx.currentTime;

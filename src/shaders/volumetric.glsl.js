@@ -1,9 +1,12 @@
 /**
  * Pass 2 Dedicated Half-Res Volumetric & Living Ambience Shader (`VolumetricPass`):
- * 1. True 3D Raymarched Volumetric Golden-Hour God-Rays by day & cool silver lunar shafts at night
- * 2. Lush Magical Swarm of Warm Golden-Chartreuse Bioluminescent Fireflies rising across the
- *    sunflower valley at twilight & night (multi-scale drifting bokeh orbs with organic blink pulses!)
- * 3. Fluttering Golden Swallowtail Butterflies & Sunlit Pollen Motes during day & golden hour
+ * 1. Glowing Triangular Portal Radiant HDR Halo (blooms majestically across all 3 edges!)
+ * 2. True 3D Volumetric Sunbeams / Lunar Mist / Alien Planetary Glow
+ * 3. Multi-World Living Particles:
+ *    - Sunflowers (World 0): Warm golden-chartreuse fireflies at night; butterflies & pollen by day
+ *    - Lavender (World 1): Soft honey-lilac fireflies drifting low over purple rows at night; butterflies by day
+ *    - Alien World (World 2): Luminous drifting cyan, turquoise & neon-magenta floating bioluminescent spores!
+ * 4. Proper `uHdrMode` depth decoding (fixes iPhone RGBA8 fallback!) + see-through portal switching!
  */
 (function (global) {
   'use strict';
@@ -28,9 +31,17 @@ uniform vec3  uCamRight;
 uniform vec3  uCamUp;
 uniform float uFov;
 
+uniform int   uWorldId;
 uniform vec3  uSunDir;
 uniform vec3  uMoonDir;
 uniform float uWind;
+uniform int   uHdrMode;
+
+uniform vec3  uPortalPos;
+uniform vec4  uPortalBasis;
+uniform vec4  uPortalInfo;
+uniform vec3  uDestSunDir;
+uniform vec3  uDestMoonDir;
 
 ${NS.COMMON_GLSL}
 
@@ -39,7 +50,6 @@ float hgPhase(float cosTheta, float g) {
   return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.01), 1.5));
 }
 
-// Fast 3-step analytical canopy sun-shaft occlusion test -> real crepuscular god-rays!
 float sampleVolumetricLightVis(vec3 p, vec3 lightDir, int zero) {
   float gh = terrainH(p.xz);
   if (p.y < gh - 0.05) return 0.0;
@@ -77,9 +87,18 @@ float sampleVolumetricLightVis(vec3 p, vec3 lightDir, int zero) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. True 3D Raymarched Volumetric God-Rays (Golden Sunbeams -> Cool Lunar Mist)
+// 1. Volumetric God-Rays (Golden Sunbeams / Lunar Shafts / Alien Nebula Mist)
 // ---------------------------------------------------------------------------
-vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, vec3 sunDir, vec3 moonDir, float dither, int zero) {
+vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, vec3 moonDir, float dither, int zero) {
+  if (wid == WORLD_ALIEN) {
+    vec3 pDir = normalize(vec3(0.20, 0.34, 0.918));
+    float cosP = max(dot(rd, pDir), 0.0);
+    float maxDist = min(maxT, 32.0);
+    if (maxDist < 1.5) return vec3(0.0);
+    float mist = smoothstep(1.5, 26.0, maxDist) * exp(-max(rd.y, 0.0) * 3.8);
+    return vec3(0.03, 0.22, 0.30) * (0.28 + 1.15 * pow(cosP, 4.0)) * mist * 0.35;
+  }
+
   float nightAmt = getNightFactor(sunDir);
   vec3 lightDir = (nightAmt > 0.6) ? moonDir : sunDir;
   float cosL = dot(rd, lightDir);
@@ -105,23 +124,23 @@ vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, vec3 sunDir, vec3 moonD
     accum += lVis * mist * nearFade * stepLen;
   }
 
-  vec3 dayRayCol = getSunColor(sunDir) * vec3(1.0, 0.76, 0.44) * mix(1.25, 0.50, smoothstep(0.06, 0.48, sunDir.y));
+  vec3 dayTint = (wid == WORLD_LAVENDER) ? vec3(1.05, 0.78, 0.92) : vec3(1.0, 0.76, 0.44);
+  vec3 dayRayCol = getSunColor(sunDir) * dayTint * mix(1.25, 0.50, smoothstep(0.06, 0.48, sunDir.y));
   vec3 nightRayCol = getMoonColor(sunDir) * vec3(0.65, 0.82, 1.0) * 0.85;
   return (dayRayCol + nightRayCol) * accum * phase * 0.055;
 }
 
 // ---------------------------------------------------------------------------
-// 2. Magical Bioluminescent Firefly Swarm at Dusk & Starry Night!
+// 2. Bioluminescent Night Fireflies (Earth Worlds) & Glowing Alien Spores (World 2!)
 // ---------------------------------------------------------------------------
-vec3 computeNightFireflies(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) {
-  // Fireflies begin waking gently in late twilight (sun < 6 deg) and fill the night meadow!
-  float fireflyAmt = smoothstep(0.11, -0.04, sunDir.y);
+vec3 computeFirefliesAndSpores(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, int zero) {
+  bool isAlien = (wid == WORLD_ALIEN);
+  float fireflyAmt = isAlien ? 1.0 : smoothstep(0.11, -0.04, sunDir.y);
   if (fireflyAmt < 0.01) return vec3(0.0);
 
   vec3 accum = vec3(0.0);
   float limitT = min(maxT, 28.0);
 
-  // Two multi-scale 3D strata: intimate close drifting fireflies (1.5..13m) + distant twinkling valley swarm (8..28m)!
   for (int layer = zero; layer < 2; layer++) {
     float cell = (layer == 0) ? 1.55 : 2.95;
     int count = (layer == 0) ? 7 : 6;
@@ -134,12 +153,15 @@ vec3 computeNightFireflies(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) 
       if (t >= limitT) break;
 
       vec3 p = ro + rd * t;
-      vec3 drift = vec3(sin(uTime * 0.22 + float(i)) * 0.6, sin(uTime * 0.45) * 0.14, cos(uTime * 0.18) * 0.5);
+      vec3 drift = isAlien
+        ? vec3(sin(uTime * 0.16 + float(i)) * 0.5, uTime * 0.22, cos(uTime * 0.14) * 0.5)
+        : vec3(sin(uTime * 0.22 + float(i)) * 0.6, sin(uTime * 0.45) * 0.14, cos(uTime * 0.18) * 0.5);
       vec3 q = (p - drift) / cell;
       vec3 cid = floor(q);
       vec3 h = hash33(cid + vec3(float(i) * 19.3, float(layer) * 53.7, 7.1));
 
-      if (h.x > 0.36) {
+      float densThresh = isAlien ? 0.30 : 0.36;
+      if (h.x > densThresh) {
         float ph = h.y * TAU;
         vec3 wander = vec3(
           sin(uTime * (0.65 + 0.55 * h.z) + ph) * 0.34,
@@ -148,17 +170,18 @@ vec3 computeNightFireflies(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) 
         );
         vec3 fWorld = (cid + 0.5 + (h - 0.5) * 0.55 + wander) * cell + drift;
         float gh = terrainH(fWorld.xz);
-        // Hover organically right among the sunflower stalks & just above the golden heads!
-        float targetY = gh + mix(0.45, 2.55, h.z) + sin(uTime * 0.9 + ph) * 0.18;
-        fWorld.y = mix(fWorld.y, targetY, 0.72);
+        float maxY = (wid == WORLD_LAVENDER) ? 1.75 : (isAlien ? 3.8 : 2.55);
+        float targetY = gh + mix(0.35, maxY, h.z) + sin(uTime * 0.9 + ph) * 0.18;
+        fWorld.y = mix(fWorld.y, targetY, isAlien ? 0.52 : 0.72);
 
-        if (fWorld.y > gh + 0.20 && fWorld.y < gh + 3.1) {
+        if (fWorld.y > gh + 0.18 && fWorld.y < gh + maxY + 0.9) {
           float proj = dot(fWorld - ro, rd);
           if (proj > 0.5 && proj < limitT) {
             float d = length(fWorld - (ro + rd * proj));
-            // Authentic rhythmic firefly bioluminescent flash: slow swell + bright warm blink + dark pause!
             float blinkWave = sin(uTime * (1.35 + h.y * 1.45) + h.x * 40.0);
-            float pulse = pow(max(blinkWave, 0.0), 2.4) * 0.92 + 0.08;
+            float pulse = isAlien
+              ? (0.45 + 0.55 * pow(max(blinkWave, 0.0), 1.6))
+              : (pow(max(blinkWave, 0.0), 2.4) * 0.92 + 0.08);
 
             float coreR = min(mix(0.011, 0.020, h.z) * (0.65 + 0.07 * proj), 0.0105 * proj);
             float haloR = coreR * 3.4;
@@ -166,9 +189,18 @@ vec3 computeNightFireflies(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) 
             float halo = exp(-(d * d) / max(haloR * haloR, 1e-6));
 
             float fade = smoothstep(0.5, 1.8, proj) * smoothstep(limitT, limitT * 0.52, proj);
-            // Warm bioluminescent golden-chartreuse core + soft honey-amber aura
-            vec3 coreCol = mix(vec3(1.15, 0.98, 0.28), vec3(0.88, 1.15, 0.24), h.x);
-            vec3 haloCol = vec3(1.05, 0.72, 0.12);
+            vec3 coreCol;
+            vec3 haloCol;
+            if (isAlien) {
+              coreCol = mix(vec3(0.22, 1.35, 1.48), vec3(1.42, 0.32, 1.35), step(0.55, h.x));
+              haloCol = mix(vec3(0.06, 0.85, 1.05), vec3(0.95, 0.18, 1.05), step(0.55, h.x));
+            } else if (wid == WORLD_LAVENDER) {
+              coreCol = mix(vec3(1.12, 0.96, 0.42), vec3(1.05, 0.72, 1.25), h.x * 0.45);
+              haloCol = vec3(0.92, 0.58, 0.85);
+            } else {
+              coreCol = mix(vec3(1.15, 0.98, 0.28), vec3(0.88, 1.15, 0.24), h.x);
+              haloCol = vec3(1.05, 0.72, 0.12);
+            }
             accum += (coreCol * core * 3.6 + haloCol * halo * 0.52) * pulse * fade * fireflyAmt;
           }
         }
@@ -180,9 +212,10 @@ vec3 computeNightFireflies(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) 
 }
 
 // ---------------------------------------------------------------------------
-// 3. Daytime & Golden-Hour Pollen Motes + Fluttering Golden Butterflies
+// 3. Daytime Pollen Motes & Fluttering Butterflies (Earth Worlds 0 & 1)
 // ---------------------------------------------------------------------------
-vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, int zero) {
+vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, int zero) {
+  if (wid == WORLD_ALIEN) return vec3(0.0);
   float dayVis = 1.0 - getNightFactor(sunDir);
   if (dayVis < 0.02) return vec3(0.0);
 
@@ -191,7 +224,6 @@ vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, i
   float forwardGlow = 0.28 + 1.55 * pow(max(cosSun, 0.0), 4.0) + 1.8 * pow(max(cosSun, 0.0), 16.0);
   vec3 sunCol = getSunColor(sunDir);
 
-  // Sunlit drifting pollen motes
   float cellSize = 1.65;
   float limitT = min(maxT, 15.0);
   for (int i = zero; i < 6; i++) {
@@ -225,7 +257,6 @@ vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, i
     }
   }
 
-  // Fluttering Golden Swallowtail Butterflies bobbing above the sunlit blooms
   float bfCell = 3.6;
   float bfLimit = min(maxT, 18.0);
   for (int i = zero; i < 4; i++) {
@@ -240,7 +271,7 @@ vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, i
     float bt = uTime * (1.2 + 0.5 * h.z) + ph;
     vec2 bXZ = (cid.xz + 0.5) * bfCell + vec2(sin(bt) * 0.95, cos(bt * 0.78) * 0.95);
     float gh = terrainH(bXZ);
-    float bY = gh + mix(1.65, 2.55, h.z) + sin(bt * 2.4) * 0.22;
+    float bY = gh + mix((wid == WORLD_LAVENDER) ? 0.95 : 1.65, (wid == WORLD_LAVENDER) ? 1.85 : 2.55, h.z) + sin(bt * 2.4) * 0.22;
     vec3 bPos = vec3(bXZ.x, bY, bXZ.y);
 
     float proj = dot(bPos - ro, rd);
@@ -259,7 +290,9 @@ vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, i
     float dHind = length((sym - vec2(0.016, -0.012)) * vec2(1.15, 1.15)) - 0.015;
     float wing = smoothstep(0.005, -0.002, min(dFore, dHind));
     if (wing > 0.01) {
-      vec3 bfCol = (h.z > 0.5) ? vec3(1.15, 0.78, 0.12) : vec3(1.05, 0.96, 0.74);
+      vec3 bfCol = (wid == WORLD_LAVENDER)
+        ? ((h.z > 0.5) ? vec3(1.12, 1.08, 1.18) : vec3(0.95, 0.72, 1.18))
+        : ((h.z > 0.5) ? vec3(1.15, 0.78, 0.12) : vec3(1.05, 0.96, 0.74));
       float rimDark = smoothstep(0.016, 0.028, length(sym));
       bfCol = mix(bfCol, vec3(0.14, 0.08, 0.04), rimDark * 0.55);
       float fade = smoothstep(0.8, 2.2, proj) * smoothstep(18.0, 11.0, proj);
@@ -268,6 +301,35 @@ vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, vec3 sunDir, i
   }
 
   return accum;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Radiant Volumetric Glow Halo Around the Triangular Portal!
+// ---------------------------------------------------------------------------
+vec3 computePortalGlowHalo(vec3 ro, vec3 rd, float maxT) {
+  if (uPortalInfo.x < 0.5 || uPortalInfo.z < 0.02) return vec3(0.0);
+  float tP = intersectPortalPlane(ro, rd, uPortalPos, uPortalBasis);
+  if (tP <= 0.05 || tP > min(maxT + 0.35, 120.0)) return vec3(0.0);
+
+  vec3 hp = ro + rd * tP;
+  vec4 pEval = evalPortalArch(hp, uPortalPos, uPortalBasis);
+  float edgeDist = abs(pEval.x - 0.04); // Distance from the glowing triangle perimeter!
+  if (edgeDist > 1.35) return vec3(0.0);
+
+  // Tight intense neon halo + soft broad atmospheric aura radiating around all 3 triangular edges!
+  float tightHalo = exp(-edgeDist * 7.5);
+  float wideHalo  = exp(-edgeDist * 2.2) * 0.32;
+  float shimmer = 0.82 + 0.18 * sin(pEval.z * 5.2 - uTime * 3.6 + abs(pEval.y) * 3.1);
+  float distFade = smoothstep(120.0, 18.0, tP);
+
+  vec3 col1 = getPortalGlowColor(uPortalInfo.y);
+  vec3 col2 = getPortalAccentColor(uPortalInfo.y);
+  vec3 glowCol = mix(col1, col2, 0.35 * shimmer);
+
+  // Gentle vertical light-mist shimmer inside the triangle base so it looks effortlessly magical
+  float innerVeil = (pEval.x < 0.0) ? (0.045 * exp(-pEval.z * 0.65)) : 0.0;
+
+  return glowCol * ((tightHalo * 1.15 + wideHalo + innerVeil) * shimmer * distFade * uPortalInfo.z);
 }
 
 void main() {
@@ -282,15 +344,36 @@ void main() {
     ndc.y * tanHalfFov * uCamUp
   );
 
-  float worldDepth = texture(uWorldTex, vUv).a;
+  float rawDepth = texture(uWorldTex, vUv).a;
+  float worldDepth = (uHdrMode == 0) ? (rawDepth >= 0.992 ? 5000.0 : rawDepth * 500.0) : rawDepth;
   float dither = interleavedGradientNoise(gl_FragCoord.xy, uFrame);
-  vec3 sunDir = normalize(uSunDir);
-  vec3 moonDir = normalize(uMoonDir);
+
+  int activeWorld = uWorldId;
+  vec3 activeSun = normalize(uSunDir);
+  vec3 activeMoon = normalize(uMoonDir);
+  vec3 activeRo = uCamPos;
+  float activeDepth = worldDepth;
+
+  // If ray looks straight through the open triangular portal, render the destination world's fireflies/spores!
+  if (uPortalInfo.x > 0.5 && uPortalInfo.z > 0.02) {
+    float tP = intersectPortalPlane(uCamPos, rd, uPortalPos, uPortalBasis);
+    if (tP > 0.04 && tP < worldDepth - 0.05) {
+      vec4 pEval = evalPortalArch(uCamPos + rd * tP, uPortalPos, uPortalBasis);
+      if (pEval.x < 0.0) {
+        activeWorld = int(uPortalInfo.y + 0.5);
+        activeSun = normalize(uDestSunDir);
+        activeMoon = normalize(uDestMoonDir);
+        activeRo = uCamPos + rd * tP;
+        activeDepth = max(worldDepth - tP, 0.1);
+      }
+    }
+  }
 
   vec3 vol = vec3(0.0);
-  vol += computeVolumetricRays(uCamPos, rd, worldDepth, sunDir, moonDir, dither, zero);
-  vol += computeNightFireflies(uCamPos, rd, worldDepth, sunDir, zero);
-  vol += computeDayButterfliesAndPollen(uCamPos, rd, worldDepth, sunDir, zero);
+  vol += computeVolumetricRays(activeRo, rd, activeDepth, activeWorld, activeSun, activeMoon, dither, zero);
+  vol += computeFirefliesAndSpores(activeRo, rd, activeDepth, activeWorld, activeSun, zero);
+  vol += computeDayButterfliesAndPollen(activeRo, rd, activeDepth, activeWorld, activeSun, zero);
+  vol += computePortalGlowHalo(uCamPos, rd, worldDepth);
 
   vol = max(vol, vec3(0.0));
   if (any(isnan(vol)) || any(isinf(vol))) vol = vec3(0.0);

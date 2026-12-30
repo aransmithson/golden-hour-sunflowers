@@ -1,13 +1,11 @@
 /**
  * Modular 6-Pass Pure-Math WebGL2 Engine (`SunflowerRenderer`):
- *   Pass 1: SceneWorld     — 24h Sunflowers, Planar-Reflective Puddles, Moon, Stars & Sky
- *   Pass 2: VolumetricPass — Half-Res 3D God-Rays, Night Fireflies, Butterflies & Pollen
- *   Pass 3: BikeOverlay    — Smooth Chrome Handlebars, Woven Wicker Basket & Spinning Wheel
- *   Pass 4: TAA            — Exact Depth Reprojection + Smear-Free Bike Handling
- *   Pass 5: Jimenez Bloom  — 4-Level Golden & Firefly Glow Pyramid
- *   Pass 6: Filmic Output  — Optical Sun Veil, ACES Filmic Tonemapping, Micro Grain & sRGB
- *
- * Mobile-optimized with automatic touch/mobile pixel budget & RGBA16F/RGBA8 graceful fallback.
+ *   Pass 1: SceneWorld     — 3 Worlds (Sunflowers, Lavender, Alien Bioluminescence) + See-Through Triangular Portals
+ *   Pass 2: VolumetricPass — Half-Res Portal Glow Halo, God-Rays, Fireflies, Alien Spores & Butterflies
+ *   Pass 3: BikeOverlay    — Chrome Handlebars, Woven Wicker Basket & Multi-World Sky Reflections
+ *   Pass 4: TAA            — Exact Depth Reprojection + Infinite-Sky Spherical Wrap (iPhone-safe!)
+ *   Pass 5: Jimenez Bloom  — 4-Level HDR Golden, Portal & Bioluminescent Glow Pyramid
+ *   Pass 6: Filmic Output  — Optical Sun Veil (daylight Earth only), ACES Tonemapping & sRGB
  */
 (function (global) {
   'use strict';
@@ -92,7 +90,9 @@
       this.fbHistory = [null, null];
       this.fbBloom = [];
 
-      this.resize(window.innerWidth, window.innerHeight, this.renderScale);
+      const cw = canvas.clientWidth || window.innerWidth;
+      const ch = canvas.clientHeight || window.innerHeight;
+      this.resize(cw, ch, this.renderScale);
     }
 
     _beginProgram(label, vertSrc, fragSrc) {
@@ -149,20 +149,22 @@
       this.worldU = this._getUniforms(this.progWorld, [
         'uResolution', 'uTime', 'uFrame', 'uJitter',
         'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
-        'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
+        'uWorldId', 'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
         'uSplash', 'uLampPos', 'uLampDir', 'uLampPower',
+        'uPortalPos', 'uPortalBasis', 'uPortalInfo', 'uDestSunDir', 'uDestMoonDir',
       ]);
 
       this.volU = this._getUniforms(this.progVol, [
         'uWorldTex', 'uResolution', 'uTime', 'uFrame',
         'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
-        'uSunDir', 'uMoonDir', 'uWind',
+        'uWorldId', 'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
+        'uPortalPos', 'uPortalBasis', 'uPortalInfo', 'uDestSunDir', 'uDestMoonDir',
       ]);
 
       this.bikeU = this._getUniforms(this.progBike, [
         'uWorldTex', 'uVolTex', 'uResolution', 'uTime', 'uFrame', 'uJitter',
         'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
-        'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
+        'uWorldId', 'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
         'uBikeOrigin', 'uBikeFwd', 'uBikeRight', 'uBikeUp', 'uBikeParams',
         'uLampPower',
       ]);
@@ -171,7 +173,7 @@
         'uSceneTex', 'uHistoryTex', 'uResolution', 'uFov',
         'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp',
         'uPrevCamPos', 'uPrevCamFwd', 'uPrevCamRight', 'uPrevCamUp',
-        'uResetHistory', 'uEnableTAA',
+        'uResetHistory', 'uEnableTAA', 'uHdrMode',
       ]);
 
       this.bloomPreU = this._getUniforms(this.progBloomPre, ['uSourceTex', 'uTexelSize']);
@@ -181,13 +183,13 @@
       this.compU = this._getUniforms(this.progComposite, [
         'uColorTex', 'uBloomTex', 'uResolution', 'uTime',
         'uCamFwd', 'uCamRight', 'uCamUp', 'uFov', 'uSunDir',
-        'uExposure', 'uEnableBloom', 'uHdrMode',
+        'uExposure', 'uEnableBloom', 'uHdrMode', 'uWorldId',
       ]);
 
       this.ready = true;
       const ms = Math.round(performance.now() - this.startTimeMs);
       console.info(
-        `[Golden Hour] Multi-pass WebGL2 shaders ready in ${ms} ms (HDR float=${this.useFloatFB}, mobile=${this.isMobile})`
+        `[Golden Hour] Multi-world portal WebGL2 shaders ready in ${ms} ms (HDR float=${this.useFloatFB}, mobile=${this.isMobile})`
       );
       return true;
     }
@@ -240,14 +242,15 @@
 
     resize(cssWidth, cssHeight, renderScale = this.renderScale) {
       this.renderScale = renderScale;
+      const safeW = Math.max(2, cssWidth || window.innerWidth);
+      const safeH = Math.max(2, cssHeight || window.innerHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
-      const canvasW = Math.max(2, Math.floor(cssWidth * dpr));
-      const canvasH = Math.max(2, Math.floor(cssHeight * dpr));
+      const canvasW = Math.max(2, Math.floor(safeW * dpr));
+      const canvasH = Math.max(2, Math.floor(safeH * dpr));
 
-      // Mobile GPUs target crisp ~0.42MP (TAA-upscaled!) for smooth 30-50 FPS; desktop targets ~1.25MP
       const baseScale = renderScale * Math.min(dpr, this.isMobile ? 1.0 : 1.25);
-      let w = Math.max(64, Math.floor(cssWidth * baseScale));
-      let h = Math.max(64, Math.floor(cssHeight * baseScale));
+      let w = Math.max(64, Math.floor(safeW * baseScale));
+      let h = Math.max(64, Math.floor(safeH * baseScale));
       const budgetBase = this.isMobile ? 840 * 480 : 1536 * 864;
       const refScale = this.isMobile ? 0.60 : 0.85;
       const maxPixels = Math.round(budgetBase * Math.pow(renderScale / refScale, 2));
@@ -306,11 +309,13 @@
       const gl = this.gl;
       const {
         time, camPos, camFwd, camRight, camUp, fov,
-        sunDir, moonDir, wind, exposure, enableTAA, enableBloom,
+        worldId, sunDir, moonDir, wind, exposure, enableTAA, enableBloom,
         bikeOrigin, bikeFwd, bikeRight, bikeUp, bikeParams,
         splash, lampPos, lampDir, lampPower,
+        portalPos, portalBasis, portalInfo, destSunDir, destMoonDir,
       } = state;
 
+      const hdrFlag = this.useFloatFB ? 1 : 0;
       const jitter = enableTAA
         ? HALTON_JITTER[this.frameCount % HALTON_JITTER.length]
         : [0.0, 0.0];
@@ -319,7 +324,7 @@
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
 
-      // PASS 1: SceneWorld
+      // PASS 1: SceneWorld (Multi-World + True See-Through Glowing Triangular Portal!)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbWorld.fbo);
       gl.viewport(0, 0, this.width, this.height);
       gl.useProgram(this.progWorld);
@@ -334,17 +339,23 @@
       gl.uniform3fv(wu.uCamRight, camRight);
       gl.uniform3fv(wu.uCamUp, camUp);
       gl.uniform1f(wu.uFov, fov);
+      gl.uniform1i(wu.uWorldId, worldId);
       gl.uniform3fv(wu.uSunDir, sunDir);
       gl.uniform3fv(wu.uMoonDir, moonDir);
       gl.uniform1f(wu.uWind, wind);
-      gl.uniform1i(wu.uHdrMode, this.useFloatFB ? 1 : 0);
+      gl.uniform1i(wu.uHdrMode, hdrFlag);
       gl.uniform4fv(wu.uSplash, splash);
       gl.uniform3fv(wu.uLampPos, lampPos);
       gl.uniform3fv(wu.uLampDir, lampDir);
       gl.uniform1f(wu.uLampPower, lampPower);
+      gl.uniform3fv(wu.uPortalPos, portalPos);
+      gl.uniform4fv(wu.uPortalBasis, portalBasis);
+      gl.uniform4fv(wu.uPortalInfo, portalInfo);
+      gl.uniform3fv(wu.uDestSunDir, destSunDir);
+      gl.uniform3fv(wu.uDestMoonDir, destMoonDir);
       this._drawFullscreen();
 
-      // PASS 2: Half-Res Volumetric God-Rays, Fireflies, Butterflies & Pollen
+      // PASS 2: Half-Res Volumetric Rays, Portal Glow Halo, Fireflies & Alien Spores
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbVol.fbo);
       gl.viewport(0, 0, this.volW, this.volH);
       gl.useProgram(this.progVol);
@@ -361,9 +372,16 @@
       gl.uniform3fv(vu.uCamRight, camRight);
       gl.uniform3fv(vu.uCamUp, camUp);
       gl.uniform1f(vu.uFov, fov);
+      gl.uniform1i(vu.uWorldId, worldId);
       gl.uniform3fv(vu.uSunDir, sunDir);
       gl.uniform3fv(vu.uMoonDir, moonDir);
       gl.uniform1f(vu.uWind, wind);
+      gl.uniform1i(vu.uHdrMode, hdrFlag);
+      gl.uniform3fv(vu.uPortalPos, portalPos);
+      gl.uniform4fv(vu.uPortalBasis, portalBasis);
+      gl.uniform4fv(vu.uPortalInfo, portalInfo);
+      gl.uniform3fv(vu.uDestSunDir, destSunDir);
+      gl.uniform3fv(vu.uDestMoonDir, destMoonDir);
       this._drawFullscreen();
 
       // PASS 3: Dedicated BikeOverlay
@@ -388,10 +406,11 @@
       gl.uniform3fv(bu.uCamRight, camRight);
       gl.uniform3fv(bu.uCamUp, camUp);
       gl.uniform1f(bu.uFov, fov);
+      gl.uniform1i(bu.uWorldId, worldId);
       gl.uniform3fv(bu.uSunDir, sunDir);
       gl.uniform3fv(bu.uMoonDir, moonDir);
       gl.uniform1f(bu.uWind, wind);
-      gl.uniform1i(bu.uHdrMode, this.useFloatFB ? 1 : 0);
+      gl.uniform1i(bu.uHdrMode, hdrFlag);
       gl.uniform3fv(bu.uBikeOrigin, bikeOrigin);
       gl.uniform3fv(bu.uBikeFwd, bikeFwd);
       gl.uniform3fv(bu.uBikeRight, bikeRight);
@@ -400,7 +419,7 @@
       gl.uniform1f(bu.uLampPower, lampPower);
       this._drawFullscreen();
 
-      // PASS 4: TAA
+      // PASS 4: TAA (with Infinite-Sky Direction Reprojection!)
       const readIdx = this.historyIndex;
       const writeIdx = 1 - readIdx;
       const prev = this.prevCam || {
@@ -431,6 +450,7 @@
       gl.uniform3fv(tu.uPrevCamUp, prev.up);
       gl.uniform1i(tu.uResetHistory, this.resetHistory ? 1 : 0);
       gl.uniform1i(tu.uEnableTAA, enableTAA ? 1 : 0);
+      gl.uniform1i(tu.uHdrMode, hdrFlag);
       this._drawFullscreen();
 
       const resolvedTex = this.fbHistory[writeIdx].tex;
@@ -471,7 +491,7 @@
           gl.bindTexture(gl.TEXTURE_2D, src.tex);
           gl.uniform1i(this.bloomUpU.uSourceTex, 0);
           gl.uniform2f(this.bloomUpU.uTexelSize, 1.0 / src.w, 1.0 / src.h);
-          gl.uniform1f(this.bloomUpU.uBlend, 0.72);
+          gl.uniform1f(this.bloomUpU.uBlend, 0.74);
           this._drawFullscreen();
         }
         gl.disable(gl.BLEND);
@@ -499,7 +519,8 @@
       gl.uniform3fv(cu.uSunDir, sunDir);
       gl.uniform1f(cu.uExposure, exposure);
       gl.uniform1i(cu.uEnableBloom, enableBloom ? 1 : 0);
-      gl.uniform1i(cu.uHdrMode, this.useFloatFB ? 1 : 0);
+      gl.uniform1i(cu.uHdrMode, hdrFlag);
+      gl.uniform1i(cu.uWorldId, worldId);
       this._drawFullscreen();
 
       this.prevCam = {

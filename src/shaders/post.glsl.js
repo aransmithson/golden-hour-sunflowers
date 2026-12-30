@@ -1,9 +1,10 @@
 /**
  * Full-Screen Post-Processing Shaders (Zero 3D Models — Single Procedural Fullscreen Triangle):
  * 1. FULLSCREEN_VERT
- * 2. TAA_FRAG: Exact depth-reprojected Temporal Anti-Aliasing with YCoCg 3x3 variance clamping
- * 3. BLOOM_PREFILTER / BLOOM_DOWN / BLOOM_UP: 4-level Jimenez HDR Golden Bloom
- * 4. COMPOSITE_FRAG: Optical golden sun halation, ACES Filmic Tonemapping, subtle film grain & sRGB
+ * 2. TAA_FRAG: Exact depth-reprojected TAA with TRUE INFINITE-SKY DIRECTION REPROJECTION
+ *    (guarantees seamless 360-degree sky wrapping on iPhone portrait & RGBA8/RGBA16F!)
+ * 3. BLOOM_PREFILTER / BLOOM_DOWN / BLOOM_UP: 4-level Jimenez HDR Golden & Bioluminescent Bloom
+ * 4. COMPOSITE_FRAG: Optical sun halation (daylight only!), ACES Filmic Tonemapping, micro grain & sRGB
  */
 (function (global) {
   'use strict';
@@ -49,6 +50,7 @@ uniform vec3 uPrevCamUp;
 
 uniform int uResetHistory;
 uniform int uEnableTAA;
+uniform int uHdrMode;
 
 vec3 rgbToYCoCg(vec3 c) {
   return vec3(
@@ -94,17 +96,20 @@ void main() {
     ndc.y * tanHalfFov * uCamUp
   );
 
-  float depth = currSample.a;
+  float rawDepth = currSample.a;
+  bool isBike = (uHdrMode == 1) ? (rawDepth < 0.0) : (rawDepth <= 0.002);
+  bool isSky  = (uHdrMode == 1) ? (rawDepth > 4000.0) : (rawDepth >= 0.992);
+  float depth = (uHdrMode == 1) ? rawDepth : (rawDepth * 500.0);
+
   vec2 prevUv;
   float minAlpha = 0.11;
 
-  if (depth < 0.0) {
-    // Bicycle foreground moves WITH the rider — reuse local screen UV with tight variance clamping (zero motion smear!)
+  if (isBike) {
     prevUv = uv0;
     minAlpha = 0.30;
   } else {
-    vec3 worldPos = uCamPos + rdUnjit * depth;
-    vec3 relPrev = worldPos - uPrevCamPos;
+    // True infinite-direction reprojection for sky -> 100% seamless spherical wrap on mobile & desktop!
+    vec3 relPrev = isSky ? rdUnjit : ((uCamPos + rdUnjit * depth) - uPrevCamPos);
 
     float px = dot(relPrev, uPrevCamRight);
     float py = dot(relPrev, uPrevCamUp);
@@ -153,7 +158,7 @@ void main() {
     resolved = currSample.rgb;
   }
 
-  fragColor = vec4(max(resolved, vec3(0.0)), depth);
+  fragColor = vec4(max(resolved, vec3(0.0)), rawDepth);
 }
 `,
 
@@ -168,8 +173,8 @@ uniform vec2 uTexelSize;
 
 vec3 softThreshold(vec3 c) {
   float lum = max(c.r, max(c.g, c.b));
-  float threshold = 0.92;
-  float knee = 0.55;
+  float threshold = 0.88;
+  float knee = 0.52;
   float soft = clamp(lum - threshold + knee, 0.0, 2.0 * knee);
   soft = (soft * soft) / (4.0 * knee + 1e-5);
   float contrib = max(soft, lum - threshold) / max(lum, 1e-4);
@@ -272,6 +277,7 @@ uniform vec3  uSunDir;
 uniform float uExposure;
 uniform int   uEnableBloom;
 uniform int   uHdrMode;
+uniform int   uWorldId;
 
 vec3 acesFilm(vec3 x) {
   const float a = 2.51;
@@ -297,12 +303,15 @@ void main() {
 
   if (uEnableBloom == 1) {
     vec3 bloom = texture(uBloomTex, vUv).rgb;
-    col += bloom * vec3(1.06, 0.94, 0.78) * 0.32;
+    vec3 bloomTint = (uWorldId == 2) ? vec3(0.92, 1.04, 1.12) : vec3(1.05, 0.96, 0.84);
+    col += bloom * bloomTint * ((uWorldId == 2) ? 0.42 : 0.32);
   }
 
+  // Optical golden solar veil ONLY when Sun is actually above the horizon in Earth worlds!
   vec3 sunDir = normalize(uSunDir);
+  float sunAbove = smoothstep(-0.02, 0.08, sunDir.y);
   float sunFront = dot(sunDir, uCamFwd);
-  if (sunFront > 0.15) {
+  if (uWorldId != 2 && sunAbove > 0.01 && sunFront > 0.15) {
     float aspect = uResolution.x / max(uResolution.y, 1.0);
     float tanHalfFov = tan(0.5 * uFov);
     vec2 sunNdc = vec2(
@@ -315,7 +324,7 @@ void main() {
 
     float veil = exp(-dSun * 2.6) * 0.14 * smoothstep(0.15, 0.75, sunFront);
     float streak = exp(-abs(delta.y) * 28.0) * exp(-abs(delta.x) * 2.4) * 0.05 * smoothstep(0.45, 0.92, sunFront);
-    col += vec3(1.0, 0.68, 0.30) * (veil + streak);
+    col += vec3(1.0, 0.68, 0.30) * (veil + streak) * sunAbove;
   }
 
   col *= uExposure;
@@ -323,8 +332,8 @@ void main() {
   col = pow(col, vec3(0.99, 1.00, 1.022));
 
   vec2 q = vUv - 0.5;
-  float vig = 1.0 - dot(q, q) * 0.32;
-  col *= clamp(vig, 0.70, 1.0);
+  float vig = 1.0 - dot(q, q) * 0.30;
+  col *= clamp(vig, 0.72, 1.0);
 
   col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
 
