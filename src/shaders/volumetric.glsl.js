@@ -102,10 +102,12 @@ vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, v
   float nightAmt = getNightFactor(sunDir);
   vec3 lightDir = (nightAmt > 0.6) ? moonDir : sunDir;
   float cosL = dot(rd, lightDir);
-  if (cosL < -0.15) return vec3(0.0);
+  // Smooth C1 fade to zero before early-out -> prevents a vertical shading seam across sky & fields at Dawn/Dusk!
+  float coneFade = smoothstep(-0.25, 0.25, cosL);
+  if (coneFade <= 0.001) return vec3(0.0);
 
   float maxDist = min(maxT, 34.0);
-  if (maxDist < 1.2) return vec3(0.0);
+  if (maxDist <= 0.85) return vec3(0.0);
 
   float phase = hgPhase(cosL, 0.72) * 0.85 + hgPhase(cosL, 0.35) * 0.35;
   const int STEPS = 7;
@@ -131,7 +133,7 @@ vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, v
                : vec3(1.0, 0.76, 0.44);
   vec3 dayRayCol = getSunColor(sunDir) * dayTint * mix(1.25, 0.50, smoothstep(0.06, 0.48, sunDir.y));
   vec3 nightRayCol = getMoonColor(sunDir) * vec3(0.65, 0.82, 1.0) * 0.85;
-  return (dayRayCol + nightRayCol) * accum * phase * 0.055;
+  return (dayRayCol + nightRayCol) * accum * phase * coneFade * 0.055;
 }
 
 vec3 computeFirefliesAndSpores(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, int zero) {
@@ -385,7 +387,7 @@ vec3 computePortalGlowHalo(vec3 ro, vec3 rd, float maxT) {
   if (edgeDist > 1.35) return vec3(0.0);
 
   float tightHalo = exp(-edgeDist * 7.5);
-  float wideHalo  = exp(-edgeDist * 2.2) * 0.32;
+  float wideHalo  = exp(-edgeDist * 2.2) * 0.32 * smoothstep(1.35, 0.85, edgeDist);
   float shimmer = 0.82 + 0.18 * sin(pEval.z * 5.2 - uTime * 3.6 + abs(pEval.y) * 3.1);
   float distFade = smoothstep(160.0, 18.0, tP);
 

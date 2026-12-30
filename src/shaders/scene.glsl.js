@@ -215,7 +215,7 @@ vec3 evalHeadlampLight(vec3 P, vec3 N, vec3 albedo) {
   if (dist > 26.0 || dist < 0.15) return vec3(0.0);
   vec3 Ldir = toP / dist;
   float cone = smoothstep(0.70, 0.96, dot(Ldir, normalize(uLampDir)));
-  float atten = 1.0 / (1.0 + 0.085 * dist * dist);
+  float atten = smoothstep(26.0, 18.0, dist) / (1.0 + 0.085 * dist * dist);
   float ndl = max(dot(N, -Ldir), 0.15);
   return albedo * vec3(1.0, 0.78, 0.42) * (cone * atten * ndl * uLampPower * 4.8);
 }
@@ -228,7 +228,7 @@ vec3 evalPortalSpillLight(vec3 P, vec3 N, vec3 albedo) {
   if (d2 > 144.0) return vec3(0.0);
   float dist = sqrt(d2);
   vec3 Ldir = -toP / max(dist, 0.1);
-  float atten = 1.0 / (1.0 + 0.14 * d2);
+  float atten = smoothstep(144.0, 96.0, d2) / (1.0 + 0.14 * d2);
   float ndl = 0.32 + 0.68 * max(dot(N, Ldir), 0.0);
   vec3 pCol = getPortalGlowColor(uPortalInfo.y);
   return albedo * pCol * (atten * ndl * 1.45 * uPortalInfo.z);
