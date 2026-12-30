@@ -67,13 +67,20 @@
 
   function terrainH(x, z) {
     let h = 0.0;
-    h += 3.2 * (valueNoise2D(x * 0.011 + 4.1, z * 0.011 - 2.7) - 0.5);
-    h += 1.45 * (valueNoise2D(x * 0.024 - 1.9, z * 0.024 + 5.3) - 0.5);
-    h += 0.42 * (valueNoise2D(x * 0.062 + 8.2, z * 0.062 + 1.4) - 0.5);
+    // Sweeping macro hills, rolling alpine ridges & undulating countryside contours!
+    h += 10.5 * (valueNoise2D(x * 0.0085 + 4.1, z * 0.0085 - 2.7) - 0.5);
+    h += 4.6  * (valueNoise2D(x * 0.021 - 1.9, z * 0.021 + 5.3) - 0.5);
+    h += 1.45 * (valueNoise2D(x * 0.052 + 8.2, z * 0.052 + 1.4) - 0.5);
 
     const dPath = Math.abs(x - pathCenterX(z));
     const pathTrough = 1.0 - smoothstep(0.35, 1.35, dPath);
     h -= 0.065 * pathTrough;
+
+    // Dramatic rising valley hillsides flanking both sides of the winding trail!
+    const valleyWalls =
+      smoothstep(5.5, 38.0, dPath) *
+      (3.6 + 2.8 * valueNoise2D(x * 0.016 - 6.3, z * 0.016 + 2.9));
+    h += valleyWalls;
     return h;
   }
 

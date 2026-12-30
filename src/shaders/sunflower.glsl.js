@@ -7,6 +7,7 @@
  * - World 3 (WORLD_POPPY): Crimson Poppy Meadow (silky 4-petal ruffled scarlet cups + jet-black hearts)
  * - World 4 (WORLD_TULIP): Dutch Striped Tulip Fields (structured rainbow rows + 6-petal goblets + lance leaves)
  * - World 5 (WORLD_DANDELION): Dandelion Wish Meadow (luminous backlit gossamer white seed-head globes!)
+ * - World 6 (WORLD_ALPINE): Snowy Alpine Valley (tiered snow-laden spruce/pine trees & frost-capped granite boulders!)
  */
 (function (global) {
   'use strict';
@@ -14,6 +15,7 @@
   const NS = (global.Sunflowers = global.Sunflowers || {});
 
   NS.SUNFLOWER_GLSL = /* glsl */ `
+#if FIXED_WORLD_ID == 0
 // ---------------------------------------------------------------------------
 // Exact O(1) Inverse-Vogel Fibonacci Spiral Phyllotaxis (280 florets!)
 // ---------------------------------------------------------------------------
@@ -68,6 +70,7 @@ vec4 fibonacciDisc(vec2 uv, float N, out vec2 floretDelta) {
   float dNorm = sqrt(bestD2) / spacing;
   return vec4(dNorm, bestK / N, hash11(bestK * 1.37 + 19.1), r);
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Analytical Ray-Bounding-Volume Helpers
@@ -113,6 +116,7 @@ vec2 intersectVertCylinder(vec3 ro, vec3 rd, vec2 cxz, float radius, float yMin,
   return vec2(t0, t1);
 }
 
+#if FIXED_WORLD_ID == 4
 // Structured Dutch Tulip color band helper (shared by close plants, puddles & far hills!)
 vec3 getTulipBandColor(float xCoord) {
   float band = mod(floor(xCoord / (CELL_X * 3.0)), 6.0);
@@ -123,6 +127,7 @@ vec3 getTulipBandColor(float xCoord) {
   if (band < 4.5) return vec3(0.84, 0.14, 0.62); // Velvet Fuchsia-Magenta
   return vec3(0.99, 0.78, 0.12);                 // Bright Buttercup Gold
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Per-Cell Procedural Plant Data (Shared Across All 6 Worlds!)
@@ -172,6 +177,10 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
     // Neat Dutch tulip beds with narrow drainage furrow every 3rd column!
     int lane3 = int(mod(float(cid.x), 3.0));
     if (dPath > 2.2 && lane3 == 0 && h1.w < 0.25) return pl;
+  } else if (worldId == WORLD_ALPINE) {
+    // Natural alpine pine groves with open snowy glades & occasional snow-capped granite boulders!
+    if (dPath < 1.24) return pl;
+    if (h1.w < 0.44) return pl;
   } else {
     if (h1.w < 0.06 && dPath > 2.2) return pl;
   }
@@ -203,6 +212,33 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
     pl.topOffset = vec2(0.82, 0.57) * (0.042 * pl.windGust);
     pl.midBow = (h2.xy - 0.5) * 0.05;
     pl.headPos = pl.basePos + vec3(pl.topOffset.x * 0.5, pl.height * 0.62, pl.topOffset.y * 0.5);
+    pl.headFwd = vec3(0.0, 0.0, 1.0);
+    pl.headRgt = vec3(1.0, 0.0, 0.0);
+    pl.headUp  = vec3(0.0, 1.0, 0.0);
+    return pl;
+  }
+
+  // World 6: Snowy Alpine Pine/Spruce Trees & Frost-Capped Granite Boulders!
+  if (worldId == WORLD_ALPINE) {
+    bool isBoulder = (h1.w < 0.56);
+    float alpineScale = mix(0.76, 1.0, smoothstep(1.24, 2.8, dPath));
+    if (isBoulder) {
+      pl.height = mix(0.24, 0.48, h2.z) * alpineScale;
+      pl.headR  = mix(0.18, 0.30, h2.x);
+      pl.discR  = 0.0;
+      pl.petalCount = 0.0; // 0 => snow-capped alpine boulder
+      pl.topOffset = vec2(0.0);
+    } else {
+      pl.height = mix(1.32, 2.95, clamp(0.30 * fertility + 0.70 * h1.z, 0.0, 1.0)) * alpineScale;
+      pl.headR  = mix(0.22, 0.355, h2.z) * mix(0.86, 1.0, alpineScale);
+      pl.discR  = pl.height * mix(0.11, 0.16, h2.x); // Exposed lower trunk height
+      pl.petalCount = 5.0; // >= 1 => tiered snow-laden evergreen spruce!
+      vec2 windBend = vec2(0.82, 0.57) * (0.028 * pl.windGust);
+      float maxOff = max(0.015, 0.36 - pl.headR);
+      pl.topOffset = clamp(windBend, vec2(-maxOff), vec2(maxOff));
+    }
+    pl.midBow = vec2(0.0);
+    pl.headPos = pl.basePos + vec3(pl.topOffset.x, pl.height, pl.topOffset.y);
     pl.headFwd = vec3(0.0, 0.0, 1.0);
     pl.headRgt = vec3(1.0, 0.0, 0.0);
     pl.headUp  = vec3(0.0, 1.0, 0.0);
@@ -302,6 +338,7 @@ PlantData makePlant(ivec2 cid, int worldId, vec3 sunDir, float time, float wind,
   return pl;
 }
 
+#if FIXED_WORLD_ID == 0
 // ---------------------------------------------------------------------------
 // WORLD 0: Complete Sunflower Head SDF (Disc + Double-Whorl Petals + Calyx)
 // ---------------------------------------------------------------------------
@@ -430,9 +467,11 @@ vec2 mapFlowerHead(vec3 p, PlantData pl, float lod, float time, float wind, int 
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 0 || FIXED_WORLD_ID == 2
 // ---------------------------------------------------------------------------
-// WORLD 0: Organic Curved Stalk + Paper-Thin Broad Cordate Leaves
+// Organic Curved Stalk Center (Shared by Sunflowers & Alien Bioluminescent Stems)
 // ---------------------------------------------------------------------------
 vec2 stalkCenterAt(float s, PlantData pl) {
   float neckCrook = smoothstep(0.76, 1.0, s);
@@ -441,7 +480,9 @@ vec2 stalkCenterAt(float s, PlantData pl) {
   vec2 baseCurve = mix(pl.basePos.xz, stemTopXZ, s * s) + pl.midBow * sin(s * PI);
   return mix(baseCurve, headBackXZ, neckCrook * 0.78);
 }
+#endif
 
+#if FIXED_WORLD_ID == 0
 vec2 mapStalkAndLeaves(vec3 p, PlantData pl, float lod, float time, float wind, int zero) {
   float relY = p.y - pl.basePos.y;
   float s = clamp(relY / pl.height, 0.0, 1.0);
@@ -543,7 +584,9 @@ vec2 mapStalkAndLeaves(vec3 p, PlantData pl, float lod, float time, float wind, 
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 1
 // ---------------------------------------------------------------------------
 // WORLD 1: Provence Lavender Shrub Mound + Swaying Violet Whorled Flower Spikes
 // ---------------------------------------------------------------------------
@@ -596,7 +639,9 @@ vec2 mapLavenderPlant(vec3 p, PlantData pl, float lod, float time, float wind, i
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 2
 // ---------------------------------------------------------------------------
 // WORLD 2: Exotic Alien Bioluminescent Lotus-Chalice Flora & Glowing Cores
 // ---------------------------------------------------------------------------
@@ -658,7 +703,9 @@ vec2 mapAlienPlant(vec3 p, PlantData pl, float lod, float time, float wind, int 
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 3
 // ---------------------------------------------------------------------------
 // WORLD 3: Crimson Poppy Meadow (Silky 4-Petal Ruffled Scarlet Cups + Black Center!)
 // ---------------------------------------------------------------------------
@@ -698,7 +745,9 @@ vec2 mapPoppyPlant(vec3 p, PlantData pl, float time, float wind) {
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 4
 // ---------------------------------------------------------------------------
 // WORLD 4: Dutch Striped Tulip Fields (Crisp 6-Petal Goblet + Broad Lance Leaves!)
 // ---------------------------------------------------------------------------
@@ -752,7 +801,9 @@ vec2 mapTulipPlant(vec3 p, PlantData pl) {
 
   return vec2(bestD, float(bestMat));
 }
+#endif
 
+#if FIXED_WORLD_ID == 5
 // ---------------------------------------------------------------------------
 // WORLD 5: Dandelion Wish Meadow (Glowing Backlit Gossamer Seed-Head Globes!)
 // ---------------------------------------------------------------------------
@@ -790,17 +841,97 @@ vec2 mapDandelionPlant(vec3 p, PlantData pl) {
 
   return vec2(bestD, float(bestMat));
 }
+#endif
+
+#if FIXED_WORLD_ID == 6
+// ---------------------------------------------------------------------------
+// WORLD 6: Snowy Alpine Tiered Snow-Laden Spruce/Pine & Frosted Granite Boulders!
+// ---------------------------------------------------------------------------
+vec2 mapAlpinePlant(vec3 p, PlantData pl) {
+  vec3 rel = p - pl.basePos;
+
+  // Snow-capped Alpine Granite Boulder
+  if (pl.petalCount < 0.5) {
+    vec3 bRad = vec3(pl.headR, pl.height * 0.58, pl.headR * 0.90);
+    vec3 q = (rel - vec3(0.0, pl.height * 0.40, 0.0)) / bRad;
+    float facet = sin(q.x * 5.2 + pl.phase) * cos(q.z * 5.8 - pl.phase) * 0.11
+                + sin((q.x + q.z) * 8.5 + pl.phase) * 0.04;
+    float dRock = (length(q) - (0.92 + facet)) * min(bRad.x, bRad.y) * 0.78;
+    dRock = max(dRock, -rel.y - 0.02);
+    float snowLine = 0.22 + 0.16 * sin(q.x * 4.5 + pl.phase) * cos(q.z * 4.0);
+    int bMat = (q.y > snowLine) ? MAT_SNOW : MAT_ALPINE_ROCK;
+    return vec2(dRock, float(bMat));
+  }
+
+  // Tiered Snow-Laden Alpine Evergreen Spruce / Pine Tree
+  float s = clamp(rel.y / max(pl.height, 0.3), 0.0, 1.0);
+  vec2 trunkXZ = pl.topOffset * (s * s);
+  vec2 dp = rel.xz - trunkXZ;
+  float rho = length(dp);
+
+  // Tapered fissured pine trunk
+  float rTrunk = mix(0.052, 0.011, s);
+  float dTrunkXZ = rho - rTrunk;
+  float dTrunkY = max(-rel.y, rel.y - pl.height * 0.88);
+  float bestD = (length(max(vec2(dTrunkXZ, dTrunkY), 0.0)) + min(max(dTrunkXZ, dTrunkY), 0.0)) * 0.86;
+  int bestMat = MAT_PINE_TRUNK;
+
+  // Conical tiered boughs drooping gracefully under plump pillows of fresh white snow!
+  float skirtY = pl.discR;
+  if (rel.y > skirtY - 0.12 && rel.y < pl.height + 0.08) {
+    float crownH = max(pl.height - skirtY, 0.35);
+    float u = clamp((rel.y - skirtY) / crownH, 0.0, 1.0);
+    float ang = atan(dp.y, dp.x);
+
+    // 5.8 overlapping jagged pine bough tiers with organic needle-tuft silhouette & wind-drifted snow clumps!
+    float tierFreq = 5.8;
+    float droopPhase = clamp(rho / max(pl.headR, 0.05), 0.0, 1.2) * 0.38;
+    float tierCoord = (u + droopPhase * 0.26) * tierFreq;
+    float tierId = floor(tierCoord);
+    float tFrac = fract(tierCoord);
+
+    float env = pow(max(1.0 - u, 0.0), 0.84);
+    float tierFlare = mix(1.08, 0.42, tFrac);
+    float boughLobe = 0.76 + 0.20 * cos(ang * 7.0 + tierId * 2.3 + pl.phase)
+                    + 0.09 * sin(ang * 15.0 - tierId * 1.9 + u * 28.0)
+                    + 0.05 * cos(ang * 25.0 + u * 62.0 + pl.phase);
+    float targetR = pl.headR * env * tierFlare * boughLobe;
+
+    float dCrownXZ = (rho - targetR) * 0.62;
+    float dCrownY = max(skirtY - rel.y, rel.y - pl.height);
+    float dCrown = length(max(vec2(dCrownXZ, dCrownY), 0.0)) + min(max(dCrownXZ, dCrownY), 0.0);
+
+    if (dCrown < bestD) {
+      bestD = dCrown;
+      float clumpBreak = 0.14 * sin(ang * 13.0 + tierId * 4.7 + pl.phase)
+                       + 0.08 * cos(ang * 23.0 - u * 44.0);
+      float snowThresh = 0.46 + clumpBreak - 0.14 * u;
+      bool onSnowPillow = (tFrac > snowThresh) || (u > 0.87);
+      bestMat = onSnowPillow ? MAT_SNOW : MAT_PINE_NEEDLE;
+    }
+  }
+
+  return vec2(bestD, float(bestMat));
+}
+#endif
 
 // ---------------------------------------------------------------------------
-// Unified 6-World Single-Plant SDF + Single-Copy Zero-Loop Normal
+// Compile-Time Specialized Single-Realm Plant SDF + Zero-Loop Normal
 // ---------------------------------------------------------------------------
 vec2 mapPlant(vec3 p, PlantData pl, int worldId, float lod, float time, float wind, int zero) {
-  if (worldId == WORLD_LAVENDER)  return mapLavenderPlant(p, pl, lod, time, wind, zero);
-  if (worldId == WORLD_ALIEN)     return mapAlienPlant(p, pl, lod, time, wind, zero);
-  if (worldId == WORLD_POPPY)     return mapPoppyPlant(p, pl, time, wind);
-  if (worldId == WORLD_TULIP)     return mapTulipPlant(p, pl);
-  if (worldId == WORLD_DANDELION) return mapDandelionPlant(p, pl);
-
+#if FIXED_WORLD_ID == 1
+  return mapLavenderPlant(p, pl, lod, time, wind, zero);
+#elif FIXED_WORLD_ID == 2
+  return mapAlienPlant(p, pl, lod, time, wind, zero);
+#elif FIXED_WORLD_ID == 3
+  return mapPoppyPlant(p, pl, time, wind);
+#elif FIXED_WORLD_ID == 4
+  return mapTulipPlant(p, pl);
+#elif FIXED_WORLD_ID == 5
+  return mapDandelionPlant(p, pl);
+#elif FIXED_WORLD_ID == 6
+  return mapAlpinePlant(p, pl);
+#else
   vec2 res = vec2(1e6, float(MAT_STALK));
   if (p.y > pl.headPos.y - pl.headR * 1.18) {
     res = mapFlowerHead(p, pl, lod, time, wind, zero);
@@ -812,6 +943,7 @@ vec2 mapPlant(vec3 p, PlantData pl, int worldId, float lod, float time, float wi
     if (body.x < res.x) res = body;
   }
   return res;
+#endif
 }
 
 vec3 calcPlantNormal(vec3 p, PlantData pl, int worldId, float lod, float time, float wind, float t, int zero) {
@@ -901,6 +1033,13 @@ float farCanopySurfaceH(vec2 p, int worldId) {
     return h + (meadowH + tufts) * pathMask;
   }
 
+  if (worldId == WORLD_ALPINE) {
+    float grove = smoothstep(0.32, 0.74, vnoise2(p * 0.16 + vec2(-3.1, 4.8)));
+    float pineCanopy = mix(0.22, 2.25, grove * mix(0.75, 1.15, fertility));
+    float tufts = (vnoise2(p * 1.15) - 0.5) * 0.32 * grove;
+    return h + (pineCanopy + tufts) * pathMask;
+  }
+
   float canopyH = (worldId == WORLD_ALIEN)
     ? mix(1.35, 2.15, fertility)
     : mix(1.48, 2.02, fertility);
@@ -923,7 +1062,7 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
   float ddaLimit = min(54.0, maxDist);
   float farLimit = min(520.0, maxDist);
 
-  if (ro.y > 5.4 && rd.y > 0.0) {
+  if (ro.y > 22.0 && rd.y > 0.0) {
     return hit;
   }
 
@@ -958,7 +1097,7 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
       float rMinY = min(ry0, ry1);
       float rMaxY = max(ry0, ry1);
 
-      if (rd.y > 0.0 && ry0 > 5.4) {
+      if (rd.y > 0.0 && ry0 > 22.0) {
         return hit;
       }
 
@@ -995,18 +1134,19 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
         bestT = terrainEndT;
       }
 
-      // 1B. Individual Plant across all 6 worlds!
-      float approxG = 0.5 * (g0 + g1);
-      float maxPlH = (worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.55 : 1.48;
-      if (rMinY < approxG + maxPlH && rMaxY > approxG - 0.15 && t < bestT) {
+      // 1B. Individual Plant across all 7 worlds!
+      float minG = min(g0, g1);
+      float maxG = max(g0, g1);
+      float maxPlH = (worldId == WORLD_ALPINE) ? 3.10 : ((worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.55 : 1.48);
+      if (rMinY < maxG + maxPlH && rMaxY > minG - 0.35 && t < bestT) {
         PlantData pl = makePlant(ivec2(ix, iz), worldId, sunDir, time, wind, ro);
         if (pl.exists) {
           float tEnter = 1e9;
           float tExit = -1e9;
-          if (worldId == WORLD_LAVENDER) {
-            vec2 bLav = intersectVertCylinder(ro, rd, pl.basePos.xz, pl.headR + 0.08, pl.basePos.y - 0.04, pl.basePos.y + pl.height + 0.08);
-            tEnter = max(t, bLav.x);
-            tExit = min(bestT, bLav.y);
+          if (worldId == WORLD_LAVENDER || worldId == WORLD_ALPINE) {
+            vec2 bCol = intersectVertCylinder(ro, rd, pl.basePos.xz, pl.headR + 0.08, pl.basePos.y - 0.04, pl.basePos.y + pl.height + 0.08);
+            tEnter = max(t, bCol.x);
+            tExit = min(bestT, bCol.y);
           } else if (rMinY < pl.headPos.y + pl.headR * 1.55 + 0.10) {
             vec2 bHead = intersectSphere(ro, rd, pl.headPos + vec3(0.0, (worldId == WORLD_TULIP) ? pl.headR * 0.7 : 0.0, 0.0), pl.headR * 1.45);
             vec2 bodyXZ = pl.basePos.xz + pl.topOffset * 0.45;
@@ -1043,7 +1183,7 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
       }
 
       // 1C. Near-Field Organic Arching Meadow Grass
-      if (t < 11.5 && rMinY < approxG + 0.36 && t < bestT) {
+      if (t < 11.5 && rMinY < maxG + 0.40 && t < bestT) {
         float gLimit = min(bestT, 11.5);
         float gt = t;
         for (int gm = zero; gm < 8; gm++) {
@@ -1086,17 +1226,17 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
 
   if (farLimit <= 54.0) return hit;
 
-  // --- Phase 2: Seamless Far Rolling Canopy (54m -> 520m) ---
+  // --- Phase 2: Seamless Far Rolling Hills & Canopy (54m -> 520m) ---
   float ft = 54.0;
   float prevT = ft;
   bool crossed = false;
 
-  for (int i = zero; i < 56; i++) {
+  for (int i = zero; i < 64; i++) {
     vec3 p = ro + rd * ft;
     float surfH = farCanopySurfaceH(p.xz, worldId);
     float diff = p.y - surfH;
 
-    if (diff < 0.025 * (1.0 + ft * 0.015)) {
+    if (diff < 0.028 * (1.0 + ft * 0.016)) {
       if (i > 0) {
         float lo = prevT;
         float hi = ft;
@@ -1113,9 +1253,9 @@ HitInfo traceScene(vec3 ro, vec3 rd, int worldId, vec3 sunDir, float time, float
     }
 
     prevT = ft;
-    ft += max(diff * 0.55, 0.85 + ft * 0.032);
+    ft += max(diff * 0.42, 0.85 + ft * 0.032);
     if (ft > farLimit) break;
-    if (rd.y > 0.03 && p.y > 5.8) break;
+    if (rd.y > 0.03 && p.y > 24.0) break;
   }
 
   if (crossed) {
@@ -1157,7 +1297,7 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
   float t = 0.03;
   float vis = 1.0;
   float petalTrans = 0.0;
-  float maxCheckH = (worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.45 : 1.35;
+  float maxCheckH = (worldId == WORLD_ALPINE) ? 3.05 : ((worldId == WORLD_SUNFLOWER || worldId == WORLD_ALIEN) ? 2.45 : 1.35);
 
   for (int i = zero; i < 14; i++) {
     float tNext = min(tMaxX, tMaxZ);
@@ -1178,7 +1318,19 @@ vec2 traceSunShadow(vec3 ro, vec3 sunDir, int worldId, float time, float wind, i
         float fertility = vnoise2(cc * 0.085 + vec2(2.3, -4.1));
         float vergeScale = mix(0.84, 1.0, smoothstep(1.12, 2.4, dPath));
 
-        if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
+        if (worldId == WORLD_ALPINE) {
+          if (h1.w >= 0.56) {
+            float treeH = mix(1.48, 2.72, clamp(0.32 * fertility + 0.68 * h1.z, 0.0, 1.0)) * vergeScale;
+            float proj = max(dot(vec3(cc.x, gh + treeH * 0.45, cc.y) - ro, sunDir), 0.0);
+            vec3 closest = ro + sunDir * proj;
+            if (closest.y > gh && closest.y < gh + treeH) {
+              float u = (closest.y - gh) / treeH;
+              float rCone = mix(0.34, 0.05, u);
+              float dTree = length(closest.xz - cc);
+              vis *= 1.0 - (1.0 - smoothstep(rCone * 0.45, rCone * 1.05, dTree)) * 0.82;
+            }
+          }
+        } else if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
           float plH = ((worldId == WORLD_TULIP) ? 0.72 : 0.96) * vergeScale;
           vec3 cPos = vec3(cc.x, gh + plH * 0.65, cc.y);
           float proj = max(dot(cPos - ro, sunDir), 0.0);
@@ -1262,7 +1414,7 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
   vec3 keyDir = (nightAmt > 0.5) ? moonDir : sunDir;
   vec3 keyCol = (worldId == WORLD_ALIEN) ? vec3(0.20, 0.48, 0.65) : (getSunColor(sunDir) + getMoonColor(sunDir));
   vec3 ambCol = (worldId == WORLD_ALIEN) ? vec3(0.04, 0.12, 0.18) : mix(vec3(0.32, 0.24, 0.18), vec3(0.03, 0.05, 0.11), nightAmt);
-  vec3 skyCol = renderWorldSky(rd, worldId, sunDir, moonDir, time, true);
+  vec3 skyCol = renderFastReflSky(rd, worldId, sunDir, moonDir, time);
 
   for (int i = zero; i < 18; i++) {
     float tNext = min(tMaxX, tMaxZ);
@@ -1270,7 +1422,7 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
     vec3 pm = ro + rd * (0.5 * (t + tNext));
     float gh = terrainH(pm.xz);
 
-    if (ry0 > gh + 2.45) break;
+    if (ry0 > gh + 2.95) break;
 
     vec2 cc = vec2((float(ix) + 0.5 - rowShift) * CELL_X, (float(iz) + 0.5) * CELL_Z);
     float dPath = abs(cc.x - pathCenterX(cc.y));
@@ -1282,17 +1434,36 @@ vec3 tracePuddleReflection(vec3 ro, vec3 rd, int worldId, vec3 sunDir, vec3 moon
         float fertility = vnoise2(cc * 0.085 + vec2(2.3, -4.1));
         float vergeScale = mix(0.84, 1.0, smoothstep(1.12, 2.4, dPath));
 
-        if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
+        if (worldId == WORLD_ALPINE) {
+          if (h1.w >= 0.56) {
+            float treeH = mix(1.48, 2.72, clamp(0.32 * fertility + 0.68 * h1.z, 0.0, 1.0)) * vergeScale;
+            vec2 bP = intersectVertCylinder(ro, rd, cc, 0.34, gh, gh + treeH);
+            if (bP.x < bP.y && bP.y > t && bP.x < tNext + 0.25) {
+              float th = max(bP.x, t);
+              vec3 hp = ro + rd * th;
+              float u = clamp((hp.y - gh) / treeH, 0.0, 1.0);
+              float snowMix = smoothstep(0.35, 0.72, fract(u * 5.4) + u * 0.25);
+              vec3 pineCol = mix(vec3(0.035, 0.11, 0.085), vec3(0.86, 0.92, 0.99), snowMix);
+              return applyWorldHaze(pineCol * (keyCol * 0.26 + ambCol), th, rd, ro, worldId, sunDir, moonDir);
+            }
+          }
+        } else if (worldId == WORLD_LAVENDER || worldId >= WORLD_POPPY) {
           float plH = ((worldId == WORLD_TULIP) ? 0.72 : 0.96) * vergeScale;
           float rRefl = (worldId == WORLD_LAVENDER) ? 0.30 : 0.16;
           vec3 topPos = vec3(cc.x, gh + plH * 0.85, cc.y);
           vec2 bL = intersectSphere(ro, rd, topPos, rRefl);
           if (bL.x < bL.y && bL.y > t && bL.x < tNext + 0.25) {
             float th = max(bL.x, t);
-            vec3 bloomCol = (worldId == WORLD_LAVENDER) ? vec3(0.48, 0.20, 0.78)
-                          : (worldId == WORLD_POPPY)    ? vec3(0.92, 0.08, 0.06)
-                          : (worldId == WORLD_TULIP)    ? getTulipBandColor(cc.x)
-                          : vec3(0.95, 0.96, 0.92);
+            vec3 bloomCol =
+#if FIXED_WORLD_ID == 1
+              vec3(0.48, 0.20, 0.78);
+#elif FIXED_WORLD_ID == 3
+              vec3(0.92, 0.08, 0.06);
+#elif FIXED_WORLD_ID == 4
+              getTulipBandColor(cc.x);
+#else
+              vec3(0.95, 0.96, 0.92);
+#endif
             vec3 col = bloomCol * (keyCol * 0.26 + ambCol);
             return applyWorldHaze(col, th, rd, ro, worldId, sunDir, moonDir);
           }

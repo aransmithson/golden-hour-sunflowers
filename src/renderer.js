@@ -57,11 +57,19 @@
       gl.bindVertexArray(this.vao);
 
       const post = NS.POST_SHADERS;
+      this.post = post;
       this.startTimeMs = performance.now();
       this.ready = false;
 
+      this.worldProgs = new Map();
+      this.worldPending = new Map();
+      this.lastReadyWorldId = 0;
+
+      // Only compile World 0 (Sunflower Valley) as split Trace + Shade upfront -> ~2s cold startup!
+      // All other realms compile non-blocking on demand via KHR_parallel_shader_compile.
       this.pendingPrograms = [
-        this._beginProgram('SceneWorld', post.FULLSCREEN_VERT, NS.buildSceneFragmentShader()),
+        this._beginProgram('SceneTrace_0', post.FULLSCREEN_VERT, NS.buildSceneTraceFragmentShader(0)),
+        this._beginProgram('SceneShade_0', post.FULLSCREEN_VERT, NS.buildSceneShadeFragmentShader(0)),
         this._beginProgram('Volumetric', post.FULLSCREEN_VERT, NS.buildVolumetricFragmentShader()),
         this._beginProgram('BikeOverlay', post.FULLSCREEN_VERT, NS.buildBikeOverlayFragmentShader()),
         this._beginProgram('TAA', post.FULLSCREEN_VERT, post.TAA_FRAG),
@@ -84,6 +92,7 @@
       this.resetHistory = true;
 
       this.prevCam = null;
+      this.fbGbuf = null;
       this.fbWorld = null;
       this.fbVol = null;
       this.fbScene = null;
@@ -137,7 +146,7 @@
         map[item.label] = item.prog;
       }
 
-      this.progWorld = map.SceneWorld;
+      this.worldProgs.set(0, this._wrapWorldPair(map.SceneTrace_0, map.SceneShade_0));
       this.progVol = map.Volumetric;
       this.progBike = map.BikeOverlay;
       this.progTAA = map.TAA;
@@ -145,14 +154,6 @@
       this.progBloomDown = map.BloomDown;
       this.progBloomUp = map.BloomUp;
       this.progComposite = map.Composite;
-
-      this.worldU = this._getUniforms(this.progWorld, [
-        'uResolution', 'uTime', 'uFrame', 'uJitter',
-        'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
-        'uWorldId', 'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
-        'uSplash', 'uLampPos', 'uLampDir', 'uLampPower',
-        'uPortalPos', 'uPortalBasis', 'uPortalInfo', 'uDestSunDir', 'uDestMoonDir',
-      ]);
 
       this.volU = this._getUniforms(this.progVol, [
         'uWorldTex', 'uResolution', 'uTime', 'uFrame',
@@ -189,9 +190,147 @@
       this.ready = true;
       const ms = Math.round(performance.now() - this.startTimeMs);
       console.info(
-        `[Golden Hour] Multi-world portal WebGL2 shaders ready in ${ms} ms (HDR float=${this.useFloatFB}, mobile=${this.isMobile})`
+        `[Golden Hour] Split G-Buffer WebGL2 shaders ready in ${ms} ms (HDR float=${this.useFloatFB}, mobile=${this.isMobile})`
       );
       return true;
+    }
+
+    _wrapWorldPair(traceProg, shadeProg) {
+      return {
+        traceProg,
+        traceU: this._getUniforms(traceProg, [
+          'uPrevWorldTex', 'uPortalPass',
+          'uResolution', 'uTime', 'uFrame', 'uJitter',
+          'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
+          'uSunDir', 'uWind', 'uHdrMode',
+          'uPortalPos', 'uPortalBasis', 'uPortalInfo',
+        ]),
+        shadeProg,
+        shadeU: this._getUniforms(shadeProg, [
+          'uGbufTex', 'uPrevWorldTex', 'uPortalPass', 'uPortalDestReady',
+          'uResolution', 'uTime', 'uFrame', 'uJitter',
+          'uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uFov',
+          'uWorldId', 'uSunDir', 'uMoonDir', 'uWind', 'uHdrMode',
+          'uSplash', 'uLampPos', 'uLampDir', 'uLampPower',
+          'uPortalPos', 'uPortalBasis', 'uPortalInfo', 'uDestSunDir', 'uDestMoonDir',
+        ]),
+      };
+    }
+
+    _ensureWorldProgram(worldId) {
+      const wid = Math.max(0, Math.min(6, worldId | 0));
+      if (this.worldProgs.has(wid)) return this.worldProgs.get(wid);
+
+      const gl = this.gl;
+      let pair = this.worldPending.get(wid);
+      if (!pair) {
+        pair = {
+          trace: this._beginProgram(`SceneTrace_${wid}`, this.post.FULLSCREEN_VERT, NS.buildSceneTraceFragmentShader(wid)),
+          shade: this._beginProgram(`SceneShade_${wid}`, this.post.FULLSCREEN_VERT, NS.buildSceneShadeFragmentShader(wid)),
+        };
+        this.worldPending.set(wid, pair);
+      }
+
+      if (this.extParallel) {
+        if (
+          !gl.getProgramParameter(pair.trace.prog, this.extParallel.COMPLETION_STATUS_KHR) ||
+          !gl.getProgramParameter(pair.shade.prog, this.extParallel.COMPLETION_STATUS_KHR)
+        ) {
+          return null;
+        }
+      }
+
+      this.worldPending.delete(wid);
+      for (const item of [pair.trace, pair.shade]) {
+        if (!gl.getProgramParameter(item.prog, gl.LINK_STATUS)) {
+          const fsLog = gl.getShaderInfoLog(item.fs) || '';
+          const linkLog = gl.getProgramInfoLog(item.prog) || '';
+          console.error(`[${item.label}] Compile/link failed:\n${fsLog}\n${linkLog}`);
+          gl.deleteShader(pair.trace.vs); gl.deleteShader(pair.trace.fs); gl.deleteProgram(pair.trace.prog);
+          gl.deleteShader(pair.shade.vs); gl.deleteShader(pair.shade.fs); gl.deleteProgram(pair.shade.prog);
+          return null;
+        }
+      }
+      gl.deleteShader(pair.trace.vs); gl.deleteShader(pair.trace.fs);
+      gl.deleteShader(pair.shade.vs); gl.deleteShader(pair.shade.fs);
+
+      const wrapped = this._wrapWorldPair(pair.trace.prog, pair.shade.prog);
+      this.worldProgs.set(wid, wrapped);
+      this.resetHistory = true;
+      console.info(`[Golden Hour] Realm #${wid} split shaders ready`);
+      return wrapped;
+    }
+
+    _runRealmPass(pair, targetFbo, prevWorldTex, state, hdrFlag, jitter, passIdx, destReadyFlag, sunVec, moonVec, activeWid) {
+      const gl = this.gl;
+
+      // Step 1: Trace -> fbGbuf
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbGbuf.fbo);
+      gl.viewport(0, 0, this.width, this.height);
+      gl.useProgram(pair.traceProg);
+      const tu = pair.traceU;
+      if (prevWorldTex) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, prevWorldTex);
+        gl.uniform1i(tu.uPrevWorldTex, 0);
+      }
+      gl.uniform1i(tu.uPortalPass, passIdx);
+      gl.uniform2f(tu.uResolution, this.width, this.height);
+      gl.uniform1f(tu.uTime, state.time);
+      gl.uniform1i(tu.uFrame, this.frameCount);
+      gl.uniform2f(tu.uJitter, jitter[0], jitter[1]);
+      gl.uniform3fv(tu.uCamPos, state.camPos);
+      gl.uniform3fv(tu.uCamFwd, state.camFwd);
+      gl.uniform3fv(tu.uCamRight, state.camRight);
+      gl.uniform3fv(tu.uCamUp, state.camUp);
+      gl.uniform1f(tu.uFov, state.fov);
+      gl.uniform3fv(tu.uSunDir, sunVec);
+      gl.uniform1f(tu.uWind, state.wind);
+      gl.uniform1i(tu.uHdrMode, hdrFlag);
+      gl.uniform3fv(tu.uPortalPos, state.portalPos);
+      gl.uniform4fv(tu.uPortalBasis, state.portalBasis);
+      gl.uniform4fv(tu.uPortalInfo, state.portalInfo);
+      this._drawFullscreen();
+
+      // Step 2: Shade (reads fbGbuf + optional prevWorldTex) -> targetFbo
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+      gl.viewport(0, 0, this.width, this.height);
+      gl.useProgram(pair.shadeProg);
+      const su = pair.shadeU;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.fbGbuf.tex);
+      gl.uniform1i(su.uGbufTex, 0);
+      if (prevWorldTex) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, prevWorldTex);
+        gl.uniform1i(su.uPrevWorldTex, 1);
+      }
+      gl.uniform1i(su.uPortalPass, passIdx);
+      gl.uniform1i(su.uPortalDestReady, destReadyFlag);
+      gl.uniform2f(su.uResolution, this.width, this.height);
+      gl.uniform1f(su.uTime, state.time);
+      gl.uniform1i(su.uFrame, this.frameCount);
+      gl.uniform2f(su.uJitter, jitter[0], jitter[1]);
+      gl.uniform3fv(su.uCamPos, state.camPos);
+      gl.uniform3fv(su.uCamFwd, state.camFwd);
+      gl.uniform3fv(su.uCamRight, state.camRight);
+      gl.uniform3fv(su.uCamUp, state.camUp);
+      gl.uniform1f(su.uFov, state.fov);
+      gl.uniform1i(su.uWorldId, activeWid);
+      gl.uniform3fv(su.uSunDir, sunVec);
+      gl.uniform3fv(su.uMoonDir, moonVec);
+      gl.uniform1f(su.uWind, state.wind);
+      gl.uniform1i(su.uHdrMode, hdrFlag);
+      gl.uniform4fv(su.uSplash, state.splash);
+      gl.uniform3fv(su.uLampPos, state.lampPos);
+      gl.uniform3fv(su.uLampDir, state.lampDir);
+      gl.uniform1f(su.uLampPower, state.lampPower);
+      gl.uniform3fv(su.uPortalPos, state.portalPos);
+      gl.uniform4fv(su.uPortalBasis, state.portalBasis);
+      gl.uniform4fv(su.uPortalInfo, state.portalInfo);
+      gl.uniform3fv(su.uDestSunDir, state.destSunDir);
+      gl.uniform3fv(su.uDestMoonDir, state.destMoonDir);
+      this._drawFullscreen();
     }
 
     _getUniforms(prog, names) {
@@ -201,16 +340,17 @@
       return map;
     }
 
-    _createRenderTarget(w, h) {
+    _createRenderTarget(w, h, nearest = false) {
       const gl = this.gl;
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
 
       const internalFormat = this.useFloatFB ? gl.RGBA16F : gl.RGBA8;
       const type = this.useFloatFB ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+      const filter = nearest ? gl.NEAREST : gl.LINEAR;
       gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, gl.RGBA, type, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
@@ -274,6 +414,7 @@
       this.volW = Math.max(32, w >> 1);
       this.volH = Math.max(32, h >> 1);
 
+      this._destroyTarget(this.fbGbuf);
       this._destroyTarget(this.fbWorld);
       this._destroyTarget(this.fbVol);
       this._destroyTarget(this.fbScene);
@@ -282,6 +423,7 @@
       for (const rt of this.fbBloom) this._destroyTarget(rt);
       this.fbBloom = [];
 
+      this.fbGbuf = this._createRenderTarget(w, h, true);
       this.fbWorld = this._createRenderTarget(w, h);
       this.fbVol = this._createRenderTarget(this.volW, this.volH);
       this.fbScene = this._createRenderTarget(w, h);
@@ -324,36 +466,29 @@
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
 
-      // PASS 1: SceneWorld (Multi-World + True See-Through Glowing Triangular Portal!)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbWorld.fbo);
-      gl.viewport(0, 0, this.width, this.height);
-      gl.useProgram(this.progWorld);
+      // Ensure current realm & active portal destination realm shaders are compiled (non-blocking!)
+      const activeProg = this._ensureWorldProgram(worldId) || this.worldProgs.get(this.lastReadyWorldId) || this.worldProgs.get(0);
+      if (this.worldProgs.has(worldId)) this.lastReadyWorldId = worldId;
 
-      const wu = this.worldU;
-      gl.uniform2f(wu.uResolution, this.width, this.height);
-      gl.uniform1f(wu.uTime, time);
-      gl.uniform1i(wu.uFrame, this.frameCount);
-      gl.uniform2f(wu.uJitter, jitter[0], jitter[1]);
-      gl.uniform3fv(wu.uCamPos, camPos);
-      gl.uniform3fv(wu.uCamFwd, camFwd);
-      gl.uniform3fv(wu.uCamRight, camRight);
-      gl.uniform3fv(wu.uCamUp, camUp);
-      gl.uniform1f(wu.uFov, fov);
-      gl.uniform1i(wu.uWorldId, worldId);
-      gl.uniform3fv(wu.uSunDir, sunDir);
-      gl.uniform3fv(wu.uMoonDir, moonDir);
-      gl.uniform1f(wu.uWind, wind);
-      gl.uniform1i(wu.uHdrMode, hdrFlag);
-      gl.uniform4fv(wu.uSplash, splash);
-      gl.uniform3fv(wu.uLampPos, lampPos);
-      gl.uniform3fv(wu.uLampDir, lampDir);
-      gl.uniform1f(wu.uLampPower, lampPower);
-      gl.uniform3fv(wu.uPortalPos, portalPos);
-      gl.uniform4fv(wu.uPortalBasis, portalBasis);
-      gl.uniform4fv(wu.uPortalInfo, portalInfo);
-      gl.uniform3fv(wu.uDestSunDir, destSunDir);
-      gl.uniform3fv(wu.uDestMoonDir, destMoonDir);
-      this._drawFullscreen();
+      const portalActive = portalInfo[0] > 0.5 && portalInfo[2] > 0.02;
+      const destWorldId = Math.max(0, Math.min(6, Math.round(portalInfo[1])));
+      const destProg = portalActive ? this._ensureWorldProgram(destWorldId) : null;
+      const runPortalSubPass = Boolean(portalActive && destProg);
+
+      // PASS 1A: Primary Realm World (Trace -> G-Buffer -> Shade!)
+      const primaryTarget = runPortalSubPass ? this.fbScene : this.fbWorld;
+      this._runRealmPass(
+        activeProg, primaryTarget, null, state, hdrFlag, jitter,
+        0, runPortalSubPass ? 1 : 0, sunDir, moonDir, worldId
+      );
+
+      // PASS 1B: See-Through Glowing Triangular Portal Destination Realm (traces ONLY open portal pixels!)
+      if (runPortalSubPass) {
+        this._runRealmPass(
+          destProg, this.fbWorld, primaryTarget.tex, state, hdrFlag, jitter,
+          1, 1, destSunDir, destMoonDir, destWorldId
+        );
+      }
 
       // PASS 2: Half-Res Volumetric Rays, Portal Glow Halo, Fireflies & Alien Spores
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbVol.fbo);

@@ -463,6 +463,10 @@ button.stat-pill:hover {
   gap: 6px;
 }
 
+.realm-pill-wide {
+  grid-column: 1 / -1;
+}
+
 .panel-portal-row {
   margin-top: 8px;
   margin-bottom: 4px;

@@ -9,6 +9,7 @@
  *    - Crimson Poppies (3): Warm ruby-amber fireflies at night; drifting scarlet petals & butterflies by day
  *    - Dutch Tulips (4): Rose-gold fireflies at night; vibrant spring butterflies by day
  *    - Dandelion Meadow (5): Luminous floating white dandelion wish seeds drifting day & night!
+ *    - Snowy Alpine (6): Gentle multi-layer falling 3D snowflakes day & night + crisp icy sunbeams!
  */
 (function (global) {
   'use strict';
@@ -126,6 +127,7 @@ vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, v
   vec3 dayTint = (wid == WORLD_LAVENDER) ? vec3(1.05, 0.78, 0.92)
                : (wid == WORLD_POPPY)    ? vec3(1.08, 0.74, 0.56)
                : (wid == WORLD_DANDELION)? vec3(1.04, 0.98, 0.86)
+               : (wid == WORLD_ALPINE)   ? vec3(0.86, 0.96, 1.12)
                : vec3(1.0, 0.76, 0.44);
   vec3 dayRayCol = getSunColor(sunDir) * dayTint * mix(1.25, 0.50, smoothstep(0.06, 0.48, sunDir.y));
   vec3 nightRayCol = getMoonColor(sunDir) * vec3(0.65, 0.82, 1.0) * 0.85;
@@ -133,6 +135,7 @@ vec3 computeVolumetricRays(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, v
 }
 
 vec3 computeFirefliesAndSpores(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, int zero) {
+  if (wid == WORLD_ALPINE) return vec3(0.0);
   bool isAlien = (wid == WORLD_ALIEN);
   float fireflyAmt = isAlien ? 1.0 : smoothstep(0.11, -0.04, sunDir.y);
   if (fireflyAmt < 0.01) return vec3(0.0);
@@ -218,6 +221,61 @@ vec3 computeFirefliesAndSpores(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDi
 
 vec3 computeDayButterfliesAndPollen(vec3 ro, vec3 rd, float maxT, int wid, vec3 sunDir, int zero) {
   if (wid == WORLD_ALIEN) return vec3(0.0);
+
+  // World 6: Crisp Gentle Multi-Layer Falling 3D Alpine Snowflakes (Day & Night!)
+  if (wid == WORLD_ALPINE) {
+    vec3 snowAcc = vec3(0.0);
+    float nightAmt = getNightFactor(sunDir);
+    vec3 flakeLight = mix(
+      vec3(0.75, 0.84, 0.96) + getSunColor(sunDir) * 0.22,
+      vec3(0.32, 0.48, 0.74),
+      nightAmt
+    );
+    float limitT = min(maxT, 20.0);
+
+    for (int layer = zero; layer < 2; layer++) {
+      float cell = (layer == 0) ? 1.05 : 2.05;
+      float tStart = (layer == 0) ? 0.65 : 4.2;
+      float tStep  = (layer == 0) ? 1.25 : 2.6;
+
+      for (int i = zero; i < 6; i++) {
+        float t = tStart + float(i) * tStep;
+        if (t >= limitT) break;
+        vec3 p = ro + rd * t;
+        // Downward gentle snow fall + breeze drift!
+        vec3 drift = vec3(
+          uTime * (0.32 + 0.28 * uWind),
+          -uTime * (0.72 + 0.18 * float(layer)),
+          uTime * (0.14 + 0.12 * uWind)
+        );
+        vec3 q = (p - drift) / cell;
+        vec3 cid = floor(q);
+        vec3 h = hash33(cid + vec3(float(i) * 17.1, float(layer) * 43.3, 11.7));
+        if (h.x < 0.22) continue;
+
+        vec3 sway = vec3(
+          sin(uTime * (1.1 + h.y * 0.8) + h.z * TAU) * 0.22,
+          cos(uTime * (0.7 + h.z * 0.5) + h.x * TAU) * 0.08,
+          cos(uTime * (0.9 + h.x * 0.8) + h.y * TAU) * 0.22
+        );
+        vec3 fWorld = (cid + 0.5 + (h - 0.5) * 0.68 + sway) * cell + drift;
+        float gh = terrainH(fWorld.xz);
+        if (fWorld.y <= gh + 0.06) continue;
+
+        float proj = dot(fWorld - ro, rd);
+        if (proj > 0.35 && proj < limitT) {
+          float d = length(fWorld - (ro + rd * proj));
+          float rFlake = mix(0.011, 0.024, h.y) * (0.65 + 0.08 * proj);
+          float disc = smoothstep(rFlake, rFlake * 0.18, d);
+          float fade = smoothstep(0.35, 1.3, proj) * smoothstep(limitT, limitT * 0.55, proj);
+          float sparkle = 0.78 + 0.22 * sin(uTime * 3.6 + h.z * 50.0);
+          snowAcc += flakeLight * disc * fade * sparkle * (layer == 0 ? 0.85 : 0.52);
+        }
+      }
+    }
+    return snowAcc;
+  }
+
   bool isDand = (wid == WORLD_DANDELION);
   float dayVis = isDand ? 1.0 : (1.0 - getNightFactor(sunDir));
   if (dayVis < 0.02) return vec3(0.0);

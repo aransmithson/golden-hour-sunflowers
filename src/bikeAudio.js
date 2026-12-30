@@ -235,7 +235,9 @@
                 ? [329.63, 415.30, 493.88, 659.25, 830.61] // Dutch Tulips: bright pastel E major spring
                 : destWorld === 5
                   ? [293.66, 440.0, 587.33, 739.99, 987.77] // Dandelion Meadow: airy pearlescent open 5th
-                  : [293.66, 369.99, 440.0, 587.33, 739.99]; // Sunflowers: warm radiant D major sunrise
+                  : destWorld === 6
+                    ? [329.63, 493.88, 659.25, 783.99, 1174.66] // Snowy Alpine: crystalline winter Em9 celesta
+                    : [293.66, 369.99, 440.0, 587.33, 739.99]; // Sunflowers: warm radiant D major sunrise
       chord.forEach((freq, i) => {
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();

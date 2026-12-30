@@ -30,6 +30,7 @@
   const WORLD_POPPY     = 3;
   const WORLD_TULIP     = 4;
   const WORLD_DANDELION = 5;
+  const WORLD_ALPINE    = 6;
   const REALM_NAMES = [
     'Sunflower Valley',
     'Lavender Field',
@@ -37,8 +38,9 @@
     'Crimson Poppies',
     'Dutch Tulips',
     'Dandelion Meadow',
+    'Snowy Alpine',
   ];
-  const REALM_SHORT = ['Sunflowers', 'Lavender', 'Alien', 'Poppies', 'Tulips', 'Dandelions'];
+  const REALM_SHORT = ['Sunflowers', 'Lavender', 'Alien', 'Poppies', 'Tulips', 'Dandelions', 'Alpine'];
 
   const isMobileDevice =
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
@@ -197,6 +199,7 @@
 
   // Occasional Bidirectional Glowing Triangular Dimensional Portal State
   const PORTAL_JOURNEY = [
+    WORLD_ALPINE,
     WORLD_LAVENDER,
     WORLD_POPPY,
     WORLD_ALIEN,
@@ -230,7 +233,7 @@
       pick = PORTAL_JOURNEY[count % PORTAL_JOURNEY.length];
     }
     if (pick === fromWorld) {
-      pick = (fromWorld + 1) % 6;
+      pick = (fromWorld + 1) % 7;
     }
     return pick;
   }
@@ -285,8 +288,8 @@
     return (curTime + 12.0) % 24.0;
   }
 
-  // Spread-out first portal (~106m down the trail so Sunflower Valley breathes before the first crossing!)
-  spawnPortalAtZ(108.0, WORLD_LAVENDER);
+  // Spread-out first portal (~108m down the trail, opening into Snowy Alpine!)
+  spawnPortalAtZ(108.0, WORLD_ALPINE);
 
   let splash = [0, 0, -10, 0];
   let lastSplashTime = -10;
@@ -332,16 +335,18 @@
   function updateTimeUI() {
     const h = ((settings.timeOfDay % 24) + 24) % 24;
     const clockStr = formatTimeOfDay(h);
+    const rawPeriod = getTimePeriodLabel(h);
+    const alpinePeriod = (settings.worldId === WORLD_ALPINE && rawPeriod === 'Firefly Night') ? 'Aurora Night' : rawPeriod;
     const period =
       settings.worldId === WORLD_ALIEN
         ? 'Deep Space · Alien'
         : settings.worldId === WORLD_SUNFLOWER
-          ? getTimePeriodLabel(h)
-          : `${getTimePeriodLabel(h)} · ${REALM_SHORT[settings.worldId]}`;
+          ? rawPeriod
+          : `${alpinePeriod} · ${REALM_SHORT[settings.worldId]}`;
 
     timeClockEl.textContent = settings.worldId === WORLD_ALIEN ? 'Alien' : clockStr;
     timePeriodEl.textContent = period;
-    valTime.textContent = `${clockStr} · ${getTimePeriodLabel(h)}`;
+    valTime.textContent = `${clockStr} · ${alpinePeriod}`;
     ctrlTime.value = h.toFixed(2);
 
     const isNightish = settings.worldId === WORLD_ALIEN || h >= 19.3 || h < 5.3;
@@ -371,7 +376,7 @@
   }
 
   function setWorld(worldId) {
-    settings.worldId = Math.max(0, Math.min(5, worldId | 0));
+    settings.worldId = Math.max(0, Math.min(6, worldId | 0));
     updateRealmUI();
     updateTimeUI();
     if (renderer) renderer.invalidateHistory();
@@ -979,8 +984,8 @@
     bike.pitchSlope += (Math.atan(slope) - bike.pitchSlope) * (1.0 - Math.exp(-8.0 * dt));
 
     const maxSpeed = sprintKey ? 10.6 : 7.0;
-    const driveAccel = pedalInput * (4.2 * Math.max(0.12, 1.0 - bike.speed / (maxSpeed * 1.18)));
-    const gravityAccel = -slope * 5.0;
+    const driveAccel = pedalInput * (4.5 * Math.max(0.14, 1.0 - bike.speed / (maxSpeed * 1.18)));
+    const gravityAccel = Math.max(-2.35, Math.min(3.5, -slope * 6.2));
     const rollingDrag = offPath ? 1.48 : 0.40;
     const aeroDrag = 0.022 * bike.speed * Math.abs(bike.speed);
 
@@ -1045,11 +1050,11 @@
     // Check Glowing Triangular Portal Crossing!
     updatePortalLifecycle(dt);
 
-    // Rainwater Puddle Tire Splash Detection
+    // Rainwater Puddle Tire Splash Detection (frozen black ice in Snowy Alpine doesn't splash!)
     const frontTireX = bike.x + Math.sin(bike.heading) * 0.55;
     const frontTireZ = bike.z + Math.cos(bike.heading) * 0.55;
     const pudAmt = puddleAmount(frontTireX, frontTireZ);
-    if (pudAmt > 0.12 && absSpd > 0.7 && elapsed - lastSplashTime > 0.42) {
+    if (settings.worldId !== WORLD_ALPINE && pudAmt > 0.12 && absSpd > 0.7 && elapsed - lastSplashTime > 0.42) {
       splash = [frontTireX, frontTireZ, elapsed, Math.min(1.0, absSpd / 5.5)];
       lastSplashTime = elapsed;
       audio.playPuddleSplash(absSpd);

@@ -1,13 +1,14 @@
 /**
  * Shared GLSL ES 3.00 Math, Seamless 360-Degree 24-Hour Sky, Deep-Space Ringed Planet Sky & Triangular Portal Math:
  * - ZERO atan/polar seams: 100% 3D unit-sphere seamless starfield & sky wrapping across every angle
- * - 6 Distinct Procedural Realms:
+ * - 7 Distinct Procedural Realms:
  *     0 = Golden Hour Sunflower Valley
  *     1 = Provence Lavender Field
  *     2 = Alien Bioluminescent World (deep-space nebula, dark dust lanes, spiral galaxy, 2 moons & HUGE ringed gas giant!)
  *     3 = Crimson Poppy Meadow
  *     4 = Dutch Striped Tulip Fields
  *     5 = Dandelion Wish Meadow
+ *     6 = Snowy Alpine Valley (towering snow-capped peaks, aurora borealis, frosted pines & frozen mirror ice!)
  * - Exact IQ Isosceles Glowing Triangular Portal math shared across SceneWorld & VolumetricPass
  */
 (function (global) {
@@ -30,6 +31,7 @@ const int WORLD_ALIEN     = 2;
 const int WORLD_POPPY     = 3;
 const int WORLD_TULIP     = 4;
 const int WORLD_DANDELION = 5;
+const int WORLD_ALPINE    = 6;
 
 const int MAT_SKY          = 0;
 const int MAT_SOIL         = 1;
@@ -53,6 +55,10 @@ const int MAT_TULIP_LEAF   = 28;
 const int MAT_TULIP_PETAL  = 29;
 const int MAT_DAND_PUFF    = 30;
 const int MAT_DAND_GOLD    = 31;
+const int MAT_PINE_TRUNK   = 32;
+const int MAT_PINE_NEEDLE  = 33;
+const int MAT_SNOW         = 34;
+const int MAT_ALPINE_ROCK  = 35;
 
 // ---------------------------------------------------------------------------
 // Deterministic Hashes & Interleaved Gradient Noise
@@ -105,45 +111,30 @@ float vnoise2(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float vnoise3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-  float n000 = hash33(i + vec3(0.0, 0.0, 0.0)).x;
-  float n100 = hash33(i + vec3(1.0, 0.0, 0.0)).x;
-  float n010 = hash33(i + vec3(0.0, 1.0, 0.0)).x;
-  float n110 = hash33(i + vec3(1.0, 1.0, 0.0)).x;
-  float n001 = hash33(i + vec3(0.0, 0.0, 1.0)).x;
-  float n101 = hash33(i + vec3(1.0, 0.0, 1.0)).x;
-  float n011 = hash33(i + vec3(0.0, 1.0, 1.0)).x;
-  float n111 = hash33(i + vec3(1.0, 1.0, 1.0)).x;
-  float nx00 = mix(n000, n100, u.x);
-  float nx10 = mix(n010, n110, u.x);
-  float nx01 = mix(n001, n101, u.x);
-  float nx11 = mix(n011, n111, u.x);
-  return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+// Ultra-fast 100% seamless 3D swirling cosmic nebula fBm (gyroid turbulence — silky filaments & 15x faster D3D11 compile!)
+float gyroid3(vec3 p) {
+  return dot(sin(p), cos(p.yzx));
 }
 
 float fbm3Space(vec3 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * vnoise3(p);
-    p = p * 2.06 + vec3(13.7, -9.2, 21.4);
-    a *= 0.5;
-  }
-  return v;
+  vec3 q = p * 2.15;
+  float v = 0.50 * (0.5 + 0.32 * gyroid3(q));
+  q = q * 2.04 + vec3(1.7, -2.3, 1.1) + 0.48 * sin(q.yzx);
+  v += 0.30 * (0.5 + 0.32 * gyroid3(q));
+  q = q * 2.06 + vec3(-1.4, 1.9, -2.1) + 0.36 * cos(q.zxy);
+  v += 0.20 * (0.5 + 0.32 * gyroid3(q));
+  return clamp(v, 0.0, 1.0);
 }
 
 const mat2 FBM_ROT = mat2(0.80, -0.60, 0.60, 0.80);
 
 float fbm2(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
+  float a = 0.54;
+  for (int i = 0; i < 3; i++) {
     v += a * vnoise2(p);
-    p = FBM_ROT * p * 2.03 + vec2(17.1, 31.7);
-    a *= 0.5;
+    p = FBM_ROT * p * 2.04 + vec2(17.1, 31.7);
+    a *= 0.48;
   }
   return v;
 }
@@ -168,13 +159,18 @@ float pathCenterX(float z) {
 
 float terrainH(vec2 p) {
   float h = 0.0;
-  h += 3.2  * (vnoise2(p * 0.011 + vec2(4.1, -2.7)) - 0.5);
-  h += 1.45 * (vnoise2(p * 0.024 + vec2(-1.9, 5.3)) - 0.5);
-  h += 0.42 * (vnoise2(p * 0.062 + vec2(8.2,  1.4)) - 0.5);
+  // Sweeping macro hills, rolling alpine ridges & undulating countryside contours!
+  h += 10.5 * (vnoise2(p * 0.0085 + vec2(4.1, -2.7)) - 0.5);
+  h += 4.6  * (vnoise2(p * 0.021 + vec2(-1.9, 5.3)) - 0.5);
+  h += 1.45 * (vnoise2(p * 0.052 + vec2(8.2,  1.4)) - 0.5);
 
   float dPath = abs(p.x - pathCenterX(p.y));
   float pathTrough = 1.0 - smoothstep(0.35, 1.35, dPath);
   h -= 0.065 * pathTrough;
+
+  // Dramatic rising valley hillsides flanking both sides of the winding trail!
+  float valleyWalls = smoothstep(5.5, 38.0, dPath) * (3.6 + 2.8 * vnoise2(p * 0.016 + vec2(-6.3, 2.9)));
+  h += valleyWalls;
   return h;
 }
 
@@ -234,6 +230,7 @@ vec4 evalPortalArch(vec3 p, vec3 portalPos, vec4 portalBasis) {
 }
 
 vec3 getPortalGlowColor(float destWorld) {
+  if (destWorld > 5.5) return vec3(0.42, 1.32, 1.82); // Snowy Alpine: glacial sapphire-ice crystal radiance
   if (destWorld > 4.5) return vec3(1.15, 1.38, 1.25); // Dandelion Meadow: pearlescent silver-white & soft sage glow
   if (destWorld > 3.5) return vec3(1.52, 0.44, 0.86); // Dutch Tulips: luminous rose-pink & coral radiance
   if (destWorld > 2.5) return vec3(1.65, 0.24, 0.18); // Crimson Poppies: blazing ruby-scarlet glow
@@ -243,6 +240,7 @@ vec3 getPortalGlowColor(float destWorld) {
 }
 
 vec3 getPortalAccentColor(float destWorld) {
+  if (destWorld > 5.5) return vec3(1.18, 1.55, 1.68); // Snowy Alpine secondary: frost-white & northern aurora mint
   if (destWorld > 4.5) return vec3(1.48, 1.38, 0.82); // Dandelion secondary: warm champagne sunbeam
   if (destWorld > 3.5) return vec3(1.55, 0.94, 0.42); // Tulips secondary: apricot-gold
   if (destWorld > 2.5) return vec3(1.55, 0.72, 0.22); // Poppies secondary: sunset ember
@@ -397,16 +395,16 @@ vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
   float galMask = exp(-galLat * galLat * 10.5) * smoothstep(-0.02, 0.18, rd.y);
   float galCoreDir = max(dot(rd, normalize(vec3(-0.48, 0.36, -0.80))), 0.0);
 
-  vec3 sp3 = rd * 2.8 + vec3(time * 0.002, 0.0, -time * 0.0015);
+  vec3 sp3 = rd * 2.4 + vec3(time * 0.002, 0.0, -time * 0.0015);
   vec3 warp3 = vec3(
-    fbm3Space(sp3 + vec3(2.1, 4.7, -1.3)),
-    fbm3Space(sp3 + vec3(-3.4, 1.8, 5.2)),
-    fbm3Space(sp3 + vec3(4.2, -2.9, 3.1))
-  );
-  float nebMain = fbm3Space(sp3 * 1.35 + (warp3 - 0.5) * 1.65);
-  float nebFine = fbm3Space(sp3 * 2.95 - (warp3 - 0.5) * 0.95);
+    gyroid3(sp3 * 1.4 + vec3(2.1, 4.7, -1.3)),
+    gyroid3(sp3 * 1.4 + vec3(-3.4, 1.8, 5.2)),
+    gyroid3(sp3 * 1.4 + vec3(4.2, -2.9, 3.1))
+  ) * 0.35;
+  float nebMain = fbm3Space(sp3 * 1.25 + warp3);
+  float nebFine = fbm3Space(sp3 * 2.55 - warp3 * 0.7);
   // Dark cosmic dust lanes carve dramatic 3D astrophotography depth into the galactic core!
-  float dustLane = smoothstep(0.46, 0.72, fbm3Space(sp3 * 2.25 + vec3(7.4, -3.1, 2.2) + warp3 * 0.85));
+  float dustLane = smoothstep(0.46, 0.72, fbm3Space(sp3 * 2.05 + vec3(7.4, -3.1, 2.2) + warp3 * 0.6));
   float dustTrans = mix(1.0, 0.16, dustLane * smoothstep(0.15, 0.75, galMask));
 
   // Multi-hued deep-space emission nebula: golden-peach core, rose H-alpha, cyan O-III, deep indigo
@@ -641,13 +639,91 @@ vec3 renderAlienSky(vec3 rd, float time, bool includeDiscs) {
 }
 
 // ---------------------------------------------------------------------------
-// Unified Multi-World Sky Dome (Worlds 0..5 — 100% Seam-Free 360°!)
+// 360-Degree Seamless Snow-Capped Alpine Mountain Peaks (Ridged Multifractal!)
+// ---------------------------------------------------------------------------
+float alpineRidgeProfile(vec2 dirXZ, float freq, vec2 seed) {
+  vec2 p = dirXZ * freq + seed;
+  float r1 = 1.0 - abs(vnoise2(p) * 2.0 - 1.0);
+  float r2 = 1.0 - abs(vnoise2(FBM_ROT * p * 2.18 + vec2(4.7, -3.1)) * 2.0 - 1.0);
+  float r3 = 1.0 - abs(vnoise2(FBM_ROT * p * 4.85 - vec2(2.3, 6.4)) * 2.0 - 1.0);
+  float r4 = 1.0 - abs(vnoise2(FBM_ROT * p * 9.80 + vec2(6.1, 2.7)) * 2.0 - 1.0);
+  return pow(r1, 1.75) * 0.56 + pow(r2, 1.80) * 0.27 + pow(r3, 1.6) * 0.12 + r4 * 0.05;
+}
+
+vec3 blendAlpineMountains(vec3 sky, vec3 rd, vec3 sunDir, vec3 moonDir, float nightAmt, float dayW, vec3 horizon) {
+  if (rd.y < -0.02 || rd.y > 0.36) return sky;
+  vec2 hDir = normalize(rd.xz + vec2(1e-5, 0.0));
+  vec2 perp = vec2(-hDir.y, hDir.x);
+
+  vec3 keyDir = (nightAmt > 0.55) ? moonDir : sunDir;
+  vec3 sunCol = getSunColor(sunDir);
+  vec3 moonCol = getMoonColor(sunDir);
+  vec3 keyCol = sunCol + moonCol;
+  float alpenBell = smoothstep(-0.10, 0.03, sunDir.y) * (1.0 - smoothstep(0.16, 0.42, sunDir.y));
+  vec3 snowSunTint = mix(vec3(0.95, 0.97, 1.02), vec3(1.24, 0.68, 0.52), alpenBell * 0.78);
+  vec3 snowShadCol = mix(mix(vec3(0.14, 0.26, 0.52), vec3(0.20, 0.36, 0.66), dayW), vec3(0.018, 0.036, 0.082), nightAmt);
+  vec3 rockDarkCol = mix(vec3(0.055, 0.082, 0.135), vec3(0.010, 0.018, 0.038), nightAmt);
+  vec3 rockLitCol  = mix(vec3(0.24, 0.23, 0.26), vec3(0.042, 0.058, 0.098), nightAmt);
+
+  // Far Towering Matterhorn/Dolomite Jagged Glacier Massif with crisp dark granite cliff faces!
+  float hFar  = 0.042 + 0.215 * alpineRidgeProfile(hDir, 3.3, vec2(2.4, -5.1));
+  float hFarR = 0.042 + 0.215 * alpineRidgeProfile(normalize(hDir + perp * 0.018), 3.3, vec2(2.4, -5.1));
+  float maskFar = smoothstep(hFar + 0.0028, hFar - 0.0020, rd.y);
+  if (maskFar > 0.001) {
+    float slopeX = (hFar - hFarR) * 22.0;
+    float crestDist = clamp((hFar - rd.y) / max(hFar, 0.04), 0.0, 1.0);
+    // Diagonal snow couloirs & rugged craggy rock ribs
+    float crag = vnoise2(hDir * 28.0 + vec2(rd.y * 18.0, rd.y * 52.0));
+    float chute = vnoise2(hDir * 14.0 - vec2(rd.y * 24.0, -rd.y * 12.0));
+    vec3 mN = normalize(vec3(perp.x * (slopeX + (crag - 0.5) * 0.9) - hDir.x * 0.42, 0.54 + 0.24 * (1.0 - crestDist), perp.y * (slopeX + (crag - 0.5) * 0.9) - hDir.y * 0.42));
+    float ndl = smoothstep(-0.12, 0.78, dot(mN, keyDir));
+    // Steep faces expose dark alpine granite; ridges & couloirs hold bright sunlit glacier snow!
+    float steepness = abs(slopeX);
+    float snowMask = smoothstep(0.36, 0.68, (1.0 - steepness * 0.62) * 0.58 + (1.0 - crestDist) * 0.34 + (chute - 0.5) * 0.46 + (crag - 0.5) * 0.24);
+    vec3 snowCol = mix(snowShadCol, vec3(0.86, 0.90, 0.96) * snowSunTint * (0.38 + 0.22 * length(keyCol)), ndl);
+    vec3 rockCol = mix(rockDarkCol, rockLitCol * (0.50 + 0.22 * length(keyCol)), ndl);
+    vec3 peakCol = mix(rockCol, snowCol, snowMask);
+    vec3 mHaze = mix(horizon * vec3(0.82, 0.92, 1.08), vec3(0.018, 0.036, 0.084), nightAmt);
+    peakCol = mix(peakCol, mHaze, mix(0.18, 0.58, smoothstep(0.08, 0.85, crestDist)));
+    sky = mix(sky, peakCol, maskFar);
+  }
+
+  // Closer Rugged Pine-Foothill Alpine Ridge
+  float hNear  = 0.020 + 0.105 * alpineRidgeProfile(hDir, 5.6, vec2(-8.2, 3.7));
+  float hNearR = 0.020 + 0.105 * alpineRidgeProfile(normalize(hDir + perp * 0.016), 5.6, vec2(-8.2, 3.7));
+  float maskNear = smoothstep(hNear + 0.0025, hNear - 0.0018, rd.y);
+  if (maskNear > 0.001) {
+    float slopeX = (hNear - hNearR) * 20.0;
+    float crestDist = clamp((hNear - rd.y) / max(hNear, 0.03), 0.0, 1.0);
+    float crag = vnoise2(hDir * 36.0 + vec2(0.0, rd.y * 44.0));
+    vec3 mN = normalize(vec3(perp.x * slopeX - hDir.x * 0.50, 0.55, perp.y * slopeX - hDir.y * 0.50));
+    float ndl = smoothstep(-0.10, 0.78, dot(mN, keyDir));
+    float pineLine = smoothstep(0.28, 0.76, crestDist);
+    float snowMask = smoothstep(0.38, 0.72, (1.0 - abs(slopeX) * 0.55) * 0.65 + (1.0 - pineLine) * 0.32 + (crag - 0.5) * 0.32);
+    vec3 pineFoothill = mix(vec3(0.024, 0.068, 0.065), vec3(0.082, 0.145, 0.120), ndl) * mix(1.0, 0.22, nightAmt);
+    vec3 snowCol = mix(snowShadCol, vec3(0.84, 0.89, 0.96) * snowSunTint * (0.36 + 0.20 * length(keyCol)), ndl);
+    vec3 nearCol = mix(mix(rockDarkCol, snowCol, snowMask), pineFoothill, pineLine * 0.65);
+    vec3 mHaze = mix(horizon * vec3(0.85, 0.94, 1.06), vec3(0.016, 0.032, 0.074), nightAmt);
+    nearCol = mix(nearCol, mHaze, mix(0.12, 0.42, crestDist));
+    sky = mix(sky, nearCol, maskNear);
+  }
+
+  return sky;
+}
+
+// ---------------------------------------------------------------------------
+// Unified Multi-World Sky Dome (Worlds 0..6 — 100% Seam-Free 360°!)
+// Automatically prunes unused realm skies when FIXED_WORLD_ID is defined!
 // ---------------------------------------------------------------------------
 vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time, bool includeDiscs) {
+#if !defined(FIXED_WORLD_ID) || FIXED_WORLD_ID == 2
   if (worldId == WORLD_ALIEN) {
     return renderAlienSky(rd, time, includeDiscs);
   }
-
+#endif
+#if defined(FIXED_WORLD_ID) && FIXED_WORLD_ID == 2
+  return renderAlienSky(rd, time, includeDiscs);
+#else
   float y = max(rd.y, 0.0);
   float cosSun = dot(rd, sunDir);
   float cosSunClamped = max(cosSun, 0.0);
@@ -664,6 +740,10 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
     horizon = mix(horizon, horizon * vec3(1.08, 0.95, 0.92), 0.25);
   } else if (worldId == WORLD_DANDELION) {
     zenith = mix(zenith, zenith * vec3(0.98, 1.04, 1.06), 0.22);
+  } else if (worldId == WORLD_ALPINE) {
+    // Crisp glacial cerulean zenith + icy pastel alpenglow winter horizon!
+    zenith = mix(zenith, zenith * vec3(0.84, 1.04, 1.24), 0.50);
+    horizon = mix(horizon, mix(vec3(0.66, 0.84, 1.04), vec3(0.025, 0.052, 0.115), nightAmt), 0.32);
   }
 
   float horizPow = pow(1.0 - y, 3.6);
@@ -673,6 +753,7 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
   float warmBand = exp(-y * 9.0) * (0.42 + 0.58 * smoothstep(-0.2, 0.9, cosSun));
   vec3 bandTint = (worldId == WORLD_LAVENDER) ? vec3(0.56, 0.24, 0.34)
                 : (worldId == WORLD_POPPY)    ? vec3(0.64, 0.22, 0.14)
+                : (worldId == WORLD_ALPINE)   ? vec3(0.62, 0.28, 0.36) // Rose-pink Alpine Alpenglow!
                 : vec3(0.56, 0.22, 0.065);
   sky += bandTint * warmBand * goldBell;
 
@@ -684,15 +765,26 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
     sky += sunTint * (mieWide * vec3(1.0, 0.78, 0.50) + mieMid * vec3(1.0, 0.84, 0.58) + mieTight) * sunVis;
   }
 
-  // Seamless 3D Starfield + Milky Way with Dust Lanes + Luminous Moon!
+  // Seamless 3D Starfield + Milky Way + Alpine Northern Lights (Aurora Borealis!) + Luminous Moon!
   float starVis = smoothstep(0.08, -0.06, sunDir.y);
   if (starVis > 0.01 && rd.y > 0.0) {
     float mwBand = exp(-pow((rd.x * 0.65 - rd.z * 0.45 + 0.15), 2.0) * 5.5) * smoothstep(0.02, 0.45, rd.y);
-    float mwDust = fbm3Space(rd * 3.4 + vec3(2.1, -1.7, 3.3));
-    float mwLane = smoothstep(0.45, 0.72, fbm3Space(rd * 5.8 + vec3(-4.2, 2.6, 1.1)));
-    sky += vec3(0.036, 0.048, 0.096) * mwBand * mwDust * mix(1.0, 0.25, mwLane) * starVis;
+    float mwDust = fbm3Space(rd * 2.6 + vec3(2.1, -1.7, 3.3));
+    sky += vec3(0.040, 0.052, 0.105) * mwBand * mwDust * starVis;
 
-    sky += renderSeamlessStars(rd, time, starVis, false);
+    sky += renderSeamlessStars(rd, time, starVis * (worldId == WORLD_ALPINE ? 1.25 : 1.0), false);
+
+    // Shimmering Emerald & Violet Aurora Borealis ribbons over the Snowy Alpine night sky!
+    if (worldId == WORLD_ALPINE && rd.y > 0.05) {
+      vec2 aUV = rd.xz / (rd.y + 0.32);
+      float w1 = sin(aUV.x * 2.6 + time * 0.28 + sin(aUV.y * 1.9 - time * 0.18) * 1.4);
+      float w2 = cos(aUV.x * 5.2 - aUV.y * 2.4 + time * 0.38);
+      float curtain = exp(-pow(aUV.y - 0.55 - 0.32 * w1, 2.0) * 4.5) * (0.55 + 0.45 * sin(aUV.x * 11.0 + w2 * 2.5));
+      float rays = 0.55 + 0.45 * vnoise2(vec2(aUV.x * 9.5 + time * 0.22, rd.y * 3.2 - time * 0.15));
+      float altFade = smoothstep(0.06, 0.24, rd.y) * smoothstep(0.82, 0.36, rd.y);
+      vec3 aurCol = mix(vec3(0.06, 0.92, 0.56), vec3(0.42, 0.22, 0.95), smoothstep(0.24, 0.62, rd.y));
+      sky += aurCol * curtain * rays * altFade * starVis * 0.68;
+    }
 
     float cosMoon = max(dot(rd, moonDir), 0.0);
     sky += vec3(0.20, 0.30, 0.54) * (pow(cosMoon, 10.0) * 0.28 + pow(cosMoon, 96.0) * 0.65) * starVis;
@@ -719,9 +811,9 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
     float tCloud = cloudAlt / (rd.y + 0.08);
     vec2 cp = rd.xz * tCloud * 0.00050 + vec2(time * 0.0045, time * 0.0022);
 
-    vec2 warp = vec2(fbm2(cp * 1.4 + vec2(3.1, 7.4)), fbm2(cp * 1.4 + vec2(-5.2, 2.8)));
-    float c1 = fbm2Fine(cp * 1.35 + warp * 0.65);
-    float c2 = fbm2(cp * 3.1 - warp * 0.4 + vec2(time * 0.003, 0.0));
+    vec2 warp = vec2(vnoise2(cp * 1.4 + vec2(3.1, 7.4)), vnoise2(cp * 1.4 + vec2(-5.2, 2.8)));
+    float c1 = fbm2(cp * 1.35 + warp * 0.65);
+    float c2 = vnoise2(cp * 3.8 - warp * 0.4 + vec2(time * 0.003, 0.0));
     float density = smoothstep(0.47, 0.79, c1 * 0.76 + c2 * 0.28);
 
     float horizFade = smoothstep(0.018, 0.16, rd.y);
@@ -769,8 +861,16 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
     sky += sunTint * 24.0 * disc * limb * sunVis;
   }
 
-  // Distant soaring swallows during daylight & golden hour
-  if (includeDiscs && nightAmt < 0.5 && rd.y > 0.045 && rd.y < 0.34) {
+  // Towering 360-degree Snow-Capped Alpine Peaks along the horizon in Snowy Alpine realm!
+#if !defined(FIXED_WORLD_ID) || FIXED_WORLD_ID == 6
+  if (worldId == WORLD_ALPINE) {
+    float dayW = smoothstep(0.18, 0.52, sunDir.y);
+    sky = blendAlpineMountains(sky, rd, sunDir, moonDir, nightAmt, dayW, horizon);
+  }
+#endif
+
+  // Distant soaring swallows during daylight & golden hour (non-winter realms)
+  if (includeDiscs && worldId != WORLD_ALPINE && nightAmt < 0.5 && rd.y > 0.045 && rd.y < 0.34) {
     float az = atan(rd.x, rd.z);
     float flockAz = mod(az - time * 0.022 + PI, TAU) - PI;
     if (abs(flockAz) < 0.28) {
@@ -790,15 +890,61 @@ vec3 renderWorldSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time,
   }
 
   if (rd.y < 0.0) {
-    vec3 groundHor = mix(vec3(0.22, 0.15, 0.07), vec3(0.01, 0.016, 0.032), nightAmt);
+    vec3 groundHor = (worldId == WORLD_ALPINE)
+      ? mix(vec3(0.56, 0.68, 0.84), vec3(0.018, 0.032, 0.068), nightAmt)
+      : mix(vec3(0.22, 0.15, 0.07), vec3(0.01, 0.016, 0.032), nightAmt);
     sky = mix(sky, groundHor, smoothstep(0.0, -0.15, rd.y));
   }
 
   return sky;
+#endif
 }
 
 vec3 renderSky(vec3 rd, vec3 sunDir, vec3 moonDir, float time, bool includeDiscs) {
   return renderWorldSky(rd, WORLD_SUNFLOWER, sunDir, moonDir, time, includeDiscs);
+}
+
+// ---------------------------------------------------------------------------
+// Lean High-Speed Reflection Sky (Used by Puddles, Frozen Ice & Chrome Bike!)
+// Keeps SceneWorld & BikeOverlay D3D11 shader compile lightning-fast!
+// ---------------------------------------------------------------------------
+vec3 renderFastReflSky(vec3 rd, int worldId, vec3 sunDir, vec3 moonDir, float time) {
+  float y = max(rd.y, 0.0);
+  if (worldId == WORLD_ALIEN) {
+    vec3 sky = mix(vec3(0.005, 0.012, 0.036), vec3(0.038, 0.135, 0.185), pow(1.0 - y, 4.2));
+    float neb = fbm3Space(rd * 2.5 + vec3(0.0, 0.0, -time * 0.002));
+    sky += mix(vec3(0.04, 0.32, 0.42), vec3(0.42, 0.10, 0.44), neb) * 0.32 * smoothstep(0.0, 0.4, y);
+    vec3 pDir = normalize(vec3(0.15, 0.28, 0.948));
+    float cosP = max(dot(rd, pDir), 0.0);
+    float pDisc = smoothstep(0.958, 0.964, cosP);
+    sky = mix(sky, vec3(0.32, 0.62, 0.84) * (0.45 + 0.55 * smoothstep(-0.3, 0.4, rd.x)), pDisc * 0.85);
+    sky += vec3(0.18, 0.55, 0.78) * pow(cosP, 14.0) * 0.65;
+    return sky;
+  }
+
+  float cosSun = dot(rd, sunDir);
+  float nightAmt = getNightFactor(sunDir);
+  float sunVis = smoothstep(-0.08, 0.06, sunDir.y);
+  vec3 zenith = getSkyZenithColor(sunDir);
+  vec3 horizon = getSkyHorizonColor(sunDir, cosSun);
+  if (worldId == WORLD_ALPINE) {
+    zenith = mix(zenith, zenith * vec3(0.84, 1.04, 1.24), 0.50);
+    horizon = mix(horizon, mix(vec3(0.66, 0.84, 1.04), vec3(0.025, 0.052, 0.115), nightAmt), 0.32);
+  }
+  vec3 sky = mix(zenith, horizon, pow(1.0 - y, 3.6));
+  if (sunVis > 0.01) {
+    vec3 sunTint = normalize(getSunColor(sunDir) + 1e-4);
+    float c = max(cosSun, 0.0);
+    sky += sunTint * (pow(c, 16.0) * 0.75 + pow(c, 180.0) * 5.0) * sunVis;
+  } else {
+    float cM = max(dot(rd, moonDir), 0.0);
+    sky += vec3(0.32, 0.45, 0.76) * (pow(cM, 24.0) * 0.55 + pow(cM, 320.0) * 3.0) * nightAmt;
+  }
+  if (worldId == WORLD_ALPINE && nightAmt > 0.15 && y > 0.05) {
+    float aur = 0.5 + 0.5 * sin(rd.x * 7.0 + time * 0.35 + sin(rd.z * 4.0) * 1.5);
+    sky += mix(vec3(0.06, 0.78, 0.52), vec3(0.38, 0.20, 0.84), y) * aur * exp(-pow(y - 0.32, 2.0) * 14.0) * nightAmt * 0.45;
+  }
+  return sky;
 }
 
 // ---------------------------------------------------------------------------
@@ -834,6 +980,10 @@ vec3 applyWorldHaze(vec3 col, float dist, vec3 rd, vec3 ro, int worldId, vec3 su
   } else if (worldId == WORLD_DANDELION) {
     goldFog = mix(goldFog, vec3(0.78, 0.72, 0.60), 0.25);
     nightFog = mix(nightFog, vec3(0.028, 0.042, 0.072), 0.35);
+  } else if (worldId == WORLD_ALPINE) {
+    goldFog = mix(goldFog, vec3(0.76, 0.66, 0.74), 0.42);
+    dayFog  = mix(dayFog, vec3(0.74, 0.86, 0.98), 0.55);
+    nightFog = mix(nightFog, vec3(0.024, 0.046, 0.095), 0.55);
   }
 
   vec3 baseFog = mix(mix(goldFog, dayFog, dayW), nightFog, nightAmt);

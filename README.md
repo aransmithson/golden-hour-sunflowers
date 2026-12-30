@@ -5,12 +5,13 @@ A photorealistic, **100% pure-code & pure-math** WebGL2 sunflower field bicycle 
 ## Features
 - **100% Procedural Pure-Math WebGL2 Engine** — 6-pass HDR pipeline (`SceneWorld` → Half-Res `VolumetricPass` → `BikeOverlay` → Depth-Reprojected `TAA` → 4-Level Jimenez `Bloom` → `ACES Filmic Composite`).
 - **True See-Through Glowing Triangular Portals** — Occasional glowing triangular dimensional portals straddle the winding path; look straight through the open triangle with 1:1 3D parallax into the other side and ride smoothly across realms.
-- **Six Procedural Realms:**
+- **Seven Procedural Realms Across Sweeping Hilly Valleys:**
   - **Sunflower Valley** — 280-floret Fibonacci seed heads, curled golden petals, planar-reflective puddles, volumetric god-rays, and bioluminescent fireflies at night.
   - **Provence Lavender Field** — Furrowed silvery-sage and royal-violet lavender hedgerows along a pale limestone gravel lane.
   - **Crimson Poppy Meadow** — Tall slender stems crowned with silky ruffled scarlet 4-petal poppy cups, jet-black centers, and drifting crimson petals.
   - **Dutch Striped Tulip Fields** — Classic Keukenhof rainbow color-banded rows of sculpted 6-petal tulip goblets and waxy glaucous lance leaves.
   - **Dandelion Wish Meadow** — Luminous backlit pearlescent white gossamer seed-head globes and floating wish parachute seeds day and night.
+  - **Snowy Alpine Valley** — Towering 360° snow-capped jagged mountain peaks, tiered snow-laden spruce/pine trees, frost-capped granite boulders, crystalline diamond-dust snow glints, frozen black-ice mirror puddles, gentle falling 3D snowflakes, alpenglow sunsets, and shimmering Northern Lights (Aurora Borealis) at night.
   - **Alien Bioluminescent World** — Exotic glowing cyan, turquoise, and neon-orchid lotus flora, floating luminous spores, and a deep-space sky with dark-dust-lane Milky Way nebulae, 3-layer starfield with diffraction-spike hero stars, distant spiral galaxy, shooting stars, twin moons, and a monumental 3D ringed gas giant planet.
 - **Full 24-Hour Changing Times of Day** — Seamless 360° sky wrapping across Dawn, Sunny Day, Molten Golden Hour, Violet Twilight, and Starry Moonlit Night with twinkling 3D stars, Milky Way band, cratered Moon, and auto-igniting tungsten bicycle headlamp.
 - **Volumetric Lighting & Planar-Reflective Puddles** — 3D raymarched crepuscular sun shafts plus irregular organic rainwater trail puddles with true planar reflections and live bicycle tire splash ripples.

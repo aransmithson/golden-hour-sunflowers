@@ -298,7 +298,9 @@ vec3 shadeBikeHit(int mat, vec3 localPos, vec3 worldPos, vec3 N, vec3 rd, vec3 s
             ? mix(vec3(0.28, 0.16, 0.22), vec3(0.024, 0.022, 0.042), nightAmt)
             : (uWorldId == WORLD_DANDELION)
               ? mix(vec3(0.26, 0.28, 0.20), vec3(0.032, 0.040, 0.058), nightAmt)
-              : mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt));
+              : (uWorldId == WORLD_ALPINE)
+                ? mix(vec3(0.56, 0.66, 0.82), vec3(0.036, 0.062, 0.12), nightAmt)
+                : mix(vec3(0.28, 0.18, 0.045), vec3(0.016, 0.024, 0.046), nightAmt));
 
   vec3 ps = rotateSteering(localPos, uBikeParams.x);
 
@@ -382,7 +384,7 @@ vec3 shadeBikeHit(int mat, vec3 localPos, vec3 worldPos, vec3 N, vec3 rd, vec3 s
   vec3 R = reflect(-V, N);
   vec3 envRefl;
   if (R.y > -0.04) {
-    envRefl = renderWorldSky(normalize(vec3(R.x, max(R.y, 0.0), R.z)), uWorldId, Lsun, Lmoon, uTime, roughness < 0.25);
+    envRefl = renderFastReflSky(normalize(vec3(R.x, max(R.y, 0.0), R.z)), uWorldId, Lsun, Lmoon, uTime);
     envRefl = envRefl / (1.0 + envRefl * (roughness * 0.55));
   } else {
     envRefl = mix(meadowRefl, mix(vec3(0.55, 0.34, 0.08), vec3(0.04, 0.06, 0.12), nightAmt), smoothstep(-0.4, 0.0, R.y));
